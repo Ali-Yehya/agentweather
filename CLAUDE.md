@@ -27,6 +27,7 @@ uv run pre-commit install               secret scan and lint before each commit
 uv run pytest                           fast tests
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/check_services.py one real call to each service
+uv run python -m agentweather.pipeline.ingest   last 72 fused hours, stores nothing
 uv run python scripts/capture_terminal.py NAME.png COMMAND...   real output as a report image
 ```
 Feature Store writes need Linux. On the laptop, run them in WSL from this folder:

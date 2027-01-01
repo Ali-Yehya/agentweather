@@ -46,7 +46,13 @@ uv run pytest
 uv run python scripts/check_services.py
 ```
 
-To contribute, also run `uv run pre-commit install`. The first run builds the secret scanner and can take several minutes.
+To see the last 72 hours for Karachi, joined from all sources:
+
+```
+uv run python -m agentweather.pipeline.ingest
+```
+
+This works without any key, and then uses Open-Meteo only. To contribute, also run `uv run pre-commit install`. The first run builds the secret scanner and can take several minutes.
 
 ## Layout
 
