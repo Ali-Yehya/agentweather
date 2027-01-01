@@ -1,5 +1,9 @@
 title = "AgentWeather secret scan"
 
+# OpenWeather and AQICN keys are plain hex, so they are found by the words near them. The gap of up
+# to 40 characters covers settings, URLs, JSON, YAML and notebooks. It stops at "@", so an action
+# pinned to a commit, like some-token-action@<commit>, is not mistaken for a key.
+
 [extend]
 useDefault = true
 
@@ -16,12 +20,12 @@ regex = '''\b[A-Za-z0-9]{16}\.[A-Za-z0-9]{64}\b'''
 
 [[rules]]
 id = "agentweather-openweather"
-description = "OpenWeather key, in a setting or in a request URL"
-regex = '''(?i)(?:openweather|owm|appid)[\w.-]{0,30}["']?\s{0,3}[:=]\s{0,3}["']?([0-9a-f]{32})\b'''
+description = "OpenWeather key"
+regex = '''(?i)(?:openweather|owm|appid)[^@]{0,40}?\b([0-9a-f]{32})\b'''
 keywords = ["openweather", "owm", "appid"]
 
 [[rules]]
 id = "agentweather-aqicn"
-description = "AQICN token, in a setting or in a request URL"
-regex = '''(?i)(?:aqicn|waqi|token)[\w.-]{0,30}["']?\s{0,3}[:=]\s{0,3}["']?([0-9a-f]{40})\b'''
+description = "AQICN token"
+regex = '''(?i)(?:aqicn|waqi|token)[^@]{0,40}?\b([0-9a-f]{40})\b'''
 keywords = ["aqicn", "waqi", "token"]
