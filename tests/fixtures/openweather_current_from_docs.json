@@ -1,0 +1,45 @@
+{
+ "coord": {
+  "lon": 67.0011,
+  "lat": 24.8607
+ },
+ "weather": [
+  {
+   "id": 501,
+   "main": "Rain",
+   "description": "moderate rain",
+   "icon": "10d"
+  }
+ ],
+ "base": "stations",
+ "main": {
+  "temp": 25.33,
+  "feels_like": 25.6,
+  "temp_min": 24.4,
+  "temp_max": 26.9,
+  "pressure": 1015,
+  "humidity": 64,
+  "sea_level": 1015,
+  "grnd_level": 1014
+ },
+ "visibility": 10000,
+ "wind": {
+  "speed": 5.0,
+  "deg": 349,
+  "gust": 7.5
+ },
+ "rain": {
+  "1h": 3.16
+ },
+ "clouds": {
+  "all": 100
+ },
+ "dt": 1798800000,
+ "sys": {
+  "country": "PK"
+ },
+ "timezone": 18000,
+ "id": 1,
+ "name": "Example",
+ "cod": 200
+}
