@@ -64,8 +64,8 @@ These are published figures, read on 1 January 2027. The ones for our own accoun
 - **Question:** several services offer the same value. Which one do we use?
 - **Options:** the best source for each moment, or the same source for past and live data.
 - **Choice:** the same source for both. Weather, AQI and UV come from Open-Meteo. Pollutants come from Open-Meteo and OpenWeather. UV always comes from Open-Meteo's air-quality service. OpenWeather's pollution comes from its history service in live runs too.
-- **Why:** a model must see in real use what it saw in training. Past and live weather from Open-Meteo were identical for all 720 hours up to 12:00 UTC on 1 January 2027. The two Open-Meteo services that offer UV differed by 0.59 on average in daytime and by up to 2.15, and only the air-quality one has hourly history.
-- **Cost:** we depend on Open-Meteo. If it is down, AQI and UV are filled from the past, for at most 24 hours.
+- **Why:** a model must see in real use what it saw in training. Past and live weather from Open-Meteo were identical for all 720 hours up to 12:00 UTC on 1 January 2027. Further back, wind speed is an exception: see issue 7. The two Open-Meteo services that offer UV differed by 0.59 on average in daytime and by up to 2.15, and only the air-quality one has hourly history.
+- **Cost:** we depend on Open-Meteo. If it is down, a run has no AQI or UV at all, because one request covers all its hours.
 
 ### 9. Fill a gap by how long it has lasted so far
 - **Question:** the plan says "gaps up to 3 hours: carry the last value forward" and "gaps of 4 to 24 hours: same hour on the previous day". Is a gap's length its full length, or its length so far?
@@ -83,13 +83,13 @@ These are published figures, read on 1 January 2027. The ones for our own accoun
 
 ### 11. One careful way to call a service
 - **Question:** what may a request do?
-- **Choice:** HTTPS only, no redirects, 20 seconds without an answer at most, 5 MB at most, and three tries. Only timeouts, connection errors, "too many requests" and server errors are tried again. If a service asks us to wait more than 30 seconds, we give up.
+- **Choice:** HTTPS only, no redirects, 20 seconds of silence at most, 60 seconds and 5 MB for a whole answer, no compressed answers, and three tries. Only timeouts, connection errors, "too many requests" and server errors are tried again. If a service asks us to wait more than 30 seconds, we give up.
 - **Why:** the hourly job fetches the last 72 hours every time, so a run that gives up is repaired by the next one. Waiting for long would only use up the job's time.
-- **Cost:** a service that is down for a few minutes costs that run its data.
+- **Cost:** a service that is down for a few minutes costs that run its data. One case has no limit yet: headers that drip in very slowly. The hourly job gets its own time limit for that on Day 3.
 
 ### 12. Show error text again, after removing keys
 - **Question:** decision 2 hides all error text. Is that still needed?
-- **Choice:** show the service's own message, with keys removed and at most 200 characters. For network errors, still show only the type.
+- **Choice:** show the service's own message, with keys removed first and then at most 200 characters. Show nothing else from the answer, because it could hold an AQICN reading. For network errors, still show only the type.
 - **Why:** "unknown variable" is much easier to fix than "HTTP 400". Keys are removed from error messages, log lines, the error that stops a program, and saved test answers. Tests plant a fake key in each of them.
 - **Cost:** the removal has to be right. It looks for our own keys and for the places in an address where a key stands.
 

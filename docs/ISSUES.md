@@ -40,3 +40,30 @@ Only things that really happened, written when they happened.
 - **Cause:** our stand-in returned nothing in that case. The real 5.2.5 client crashes instead.
 - **Fix:** made the stand-ins for the model and the table behave like the real client, watched the tests fail, then fixed the clean-up.
 - **How we know it is fixed:** the corrected tests pass. The real registry still has to confirm it.
+
+## 1 January 2027, Day 2 work
+
+### 7. Wind speed means something else before 12 November 2024
+- **What we saw:** a review compared Open-Meteo's past wind for Karachi with ERA5, a long record made with one unchanged method. We measured it again over 38,376 hours. Up to October 2024 our monthly wind is 1.01 to 1.21 times the ERA5 value. From December 2024 it is 0.60 to 0.75 times. Our average fell from 17.1 to 10.7 km/h, while ERA5 stayed at 15.7 and 15.9.
+- **Cause:** probably the update of the European weather model (ECMWF) on 12 November 2024. The date matches, and Open-Meteo's default values for Karachi equal that model's values. Open-Meteo itself has not confirmed it to us.
+- **What we ruled out:** a change in ERA5, because it stays in step with a third model. A short dip, because the lower level lasts to the end of 2026. Other variables, because temperature, humidity, rain, pressure and cloud cover show no step. Wind direction was not compared.
+- **Fix:** none needed in the code that fetches data. The training data must deal with it on Days 4 and 5. Our own check of 720 recent hours could not have shown this.
+- **How we know it is fixed:** it is not fixed yet. It is measured and listed in the known risks.
+
+### 8. A cut-off error message could show most of a key
+- **What we saw:** in a test with a fake key, an error message showed 31 of its 32 characters.
+- **Cause:** the message was cut to 200 characters before keys were removed. Half a key is not recognised as a key.
+- **Fix:** remove keys first, then cut, in one place for all sources. No real key had been used yet.
+- **How we know it is fixed:** a test moves a fake key across the cut, one character at a time, and fails with the old order.
+
+### 9. One incomplete answer stopped the whole run
+- **What we saw:** an Open-Meteo answer without its list of times ended the program, although the other sources were fine.
+- **Cause:** our tests damaged single times, but never removed the whole list.
+- **Fix:** every list and every number is checked first. A bad answer now counts as "this source is down". A single value in place of a list, and true or false in place of a number, are refused too. Before, they passed as real data.
+- **How we know it is fixed:** nine kinds of damage are tested for both Open-Meteo services.
+
+### 10. CodeQL blocked the pull request because of a test
+- **What we saw:** the CodeQL check failed with "incomplete URL substring sanitization", rated high.
+- **Cause:** a false alarm. The test asked whether an address is in a list, which looks like an unsafe way to check an address.
+- **Fix:** the test now compares the exact set of services. That is stricter, and no exception was needed.
+- **How we know it is fixed:** the check has to pass on the pull request.

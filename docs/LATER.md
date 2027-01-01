@@ -8,3 +8,7 @@
 - Day 6: check the link to the Pakistan Meteorological Department again. Its site answered "503 Service Unavailable" on 1 January 2027.
 - Day 8: keep prompt plus answer under 8,000 tokens per Groq call. A "Request too large" error needs a shorter request, not a retry. Turn off the Groq library's own hidden retries, so that every attempt is logged and counted.
 - Day 10: a Hopsworks key can't be made read-only through its scopes, so the dashboard's safety has to come from its own code and the fewest scopes that work.
+- Day 3: when a source is down, a run has empty columns for all 72 hours. Don't let those replace good stored rows. Take the missing source's last 96 hours from `raw_observations`, or leave its stored columns alone. Store OpenWeather's current reading as well, so that later runs still have it.
+- Day 3: give the hourly job a `timeout-minutes` value, because response headers that drip in slowly have no time limit of their own.
+- Day 4: wind speed before 12 November 2024 is about 60% too high for today's data (issue 7). Train wind on later data only, or rescale the older part, and show the step in the EDA. Check AQI, UV and the pollutants for a similar step, because they have no long reference record.
+- Day 4: don't use values marked `_from_openweather` as targets. They are one reading at one moment, not the hour's value.
