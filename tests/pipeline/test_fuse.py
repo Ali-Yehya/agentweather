@@ -54,6 +54,7 @@ def test_a_missing_hour_is_a_row_with_missing_values():
 
     assert len(fused) == 6
     assert fused["temperature_c"].isna().tolist() == [False, False, True, False, False, False]
+    assert not fused["temperature_c_from_openweather"].any()
     assert fused["aqi"].notna().all()
 
 

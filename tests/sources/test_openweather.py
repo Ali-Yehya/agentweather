@@ -29,15 +29,13 @@ def test_pollution_has_one_row_per_hour_in_utc():
 
     assert list(table["event_time"]) == HOURS
     assert str(table["event_time"].dt.tz) == "UTC"
-    assert table["pm2_5_ugm3"].iloc[0] == 23.253
-    assert set(table.columns) == {
-        "event_time",
-        "pm2_5_ugm3",
-        "pm10_ugm3",
-        "no2_ugm3",
-        "o3_ugm3",
-        "so2_ugm3",
-        "co_ugm3",
+    assert table.iloc[0].drop("event_time").to_dict() == {
+        "pm2_5_ugm3": 23.253,
+        "pm10_ugm3": 92.214,
+        "no2_ugm3": 0.396,
+        "o3_ugm3": 75.102,
+        "so2_ugm3": 0.648,
+        "co_ugm3": 203.609,
     }
 
 
@@ -45,13 +43,20 @@ def test_pollution_leaves_out_their_own_1_to_5_index():
     assert not any("aqi" in column for column in pollution(saved(POLLUTION)).columns)
 
 
-def test_pollution_asks_for_the_range_in_seconds():
+def test_pollution_asks_its_history_about_our_city_and_hours():
     client = client_returning(saved(POLLUTION))
 
     openweather.fetch_pollution(client, CITY, KEY, START, END)
 
-    params = client.calls[0].url.params
-    assert (params["start"], params["end"]) == ("1798779600", "1798797600")
+    url = client.calls[0].url
+    assert (url.host, url.path) == ("api.openweathermap.org", "/data/2.5/air_pollution/history")
+    assert dict(url.params) == {
+        "lat": "24.8607",
+        "lon": "67.0011",
+        "appid": KEY,
+        "start": "1798779600",
+        "end": "1798797600",
+    }
 
 
 def test_pollution_hours_outside_the_range_are_dropped():
@@ -78,12 +83,19 @@ def test_current_weather_is_converted_to_our_units():
     assert row["wind_direction_deg"] == 349
 
 
-def test_current_weather_asks_for_metric_units():
+def test_current_weather_asks_about_our_city_in_metric_units():
     client = client_returning(saved(CURRENT))
 
     openweather.fetch_current(client, CITY, KEY)
 
-    assert client.calls[0].url.params["units"] == "metric"
+    url = client.calls[0].url
+    assert (url.host, url.path) == ("api.openweathermap.org", "/data/2.5/weather")
+    assert dict(url.params) == {
+        "lat": "24.8607",
+        "lon": "67.0011",
+        "units": "metric",
+        "appid": KEY,
+    }
 
 
 def test_current_weather_belongs_to_the_hour_it_was_measured_in():
@@ -100,9 +112,11 @@ def test_no_rain_in_the_answer_means_no_rain():
 
 def test_current_weather_without_a_value_leaves_it_missing():
     answer = saved(CURRENT)
-    del answer["wind"]["deg"]
+    answer["wind"], answer["clouds"] = {}, {}
+    row = current(answer).iloc[0]
 
-    assert current(answer)["wind_direction_deg"].isna().all()
+    assert row[["wind_speed_kmh", "wind_direction_deg", "cloud_cover_pct"]].isna().all()
+    assert row["temperature_c"] == 25.33
 
 
 @pytest.mark.parametrize("fetch_it", [pollution, current])

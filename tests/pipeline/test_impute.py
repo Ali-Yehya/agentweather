@@ -82,6 +82,14 @@ def test_real_values_are_never_changed_or_flagged():
     assert not filled["temperature_c_was_imputed"][real].any()
 
 
+def test_no_metric_is_forgotten():
+    assert set(METRICS) == {
+        *("aqi", "uv_index", "temperature_c", "humidity_pct", "precipitation_mm"),
+        *("wind_speed_kmh", "wind_direction_deg", "pressure_hpa", "cloud_cover_pct"),
+        *("pm2_5_ugm3", "pm10_ugm3", "no2_ugm3", "o3_ugm3", "so2_ugm3", "co_ugm3"),
+    }
+
+
 @pytest.mark.parametrize("metric", METRICS)
 def test_every_metric_has_its_own_flag(metric):
     filled = impute(hours(count_up(40, 30, 2), metric))

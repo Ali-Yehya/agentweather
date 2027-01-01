@@ -16,8 +16,17 @@ def no_waiting(monkeypatch):
     monkeypatch.setattr(fetch, "sleep", lambda seconds: None)
 
 
-def weather(answer, start=START, end=END, **options):
-    return openmeteo.fetch_weather(client_returning(answer), CITY, start, end, **options)
+def weather(answer, start=START, end=END, status=200, **options):
+    return openmeteo.fetch_weather(client_returning(answer, status), CITY, start, end, **options)
+
+
+def air_quality(answer, start=START, end=END, status=200):
+    return openmeteo.fetch_air_quality(client_returning(answer, status), CITY, start, end)
+
+
+both_services = pytest.mark.parametrize(
+    ("fetch_it", "name"), [(weather, WEATHER), (air_quality, AIR)], ids=["weather", "air quality"]
+)
 
 
 def test_weather_has_one_row_per_hour_in_utc_with_units_in_the_names():
@@ -39,13 +48,57 @@ def test_weather_has_one_row_per_hour_in_utc_with_units_in_the_names():
     assert table.drop(columns="event_time").dtypes.eq(float).all()
 
 
-def test_air_quality_has_aqi_uv_and_pollutants():
-    table = openmeteo.fetch_air_quality(client_returning(saved(AIR)), CITY, START, END)
+def test_every_weather_column_holds_its_own_variable():
+    assert weather(saved(WEATHER)).iloc[0].drop("event_time").to_dict() == {
+        "temperature_c": 20.0,
+        "humidity_pct": 18,
+        "precipitation_mm": 0.0,
+        "wind_speed_kmh": 11.1,
+        "wind_direction_deg": 59,
+        "pressure_hpa": 1020.0,
+        "cloud_cover_pct": 93,
+    }
 
-    assert list(table["aqi"]) == [87, 86, 85, 85, 84, 83]
-    assert list(table["uv_index"]) == [2.25, 3.7, 4.45, 4.25, 3.25, 1.95]
-    assert table["pm2_5_ugm3"].iloc[0] == 25.3
-    assert {"pm10_ugm3", "no2_ugm3", "o3_ugm3", "so2_ugm3", "co_ugm3"} <= set(table.columns)
+
+def test_every_air_quality_column_holds_its_own_variable():
+    table = air_quality(saved(AIR))
+
+    assert list(table["event_time"]) == HOURS
+    assert table.iloc[0].drop("event_time").to_dict() == {
+        "aqi": 87,
+        "uv_index": 2.25,
+        "pm2_5_ugm3": 25.3,
+        "pm10_ugm3": 26.0,
+        "no2_ugm3": 17.4,
+        "o3_ugm3": 74.0,
+        "so2_ugm3": 16.2,
+        "co_ugm3": 700.0,
+    }
+
+
+def test_the_request_names_our_city_the_right_service_and_every_variable():
+    client = client_returning(saved(WEATHER))
+    openmeteo.fetch_weather(client, CITY, START, END)
+    client_air = client_returning(saved(AIR))
+    openmeteo.fetch_air_quality(client_air, CITY, START, END)
+
+    url, url_air = client.calls[0].url, client_air.calls[0].url
+    assert (url_air.host, url_air.path) == ("air-quality-api.open-meteo.com", "/v1/air-quality")
+    for each in (url, url_air):
+        assert (each.params["latitude"], each.params["longitude"]) == ("24.8607", "67.0011")
+    assert url.params["hourly"] == (
+        "temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,wind_direction_10m,"
+        "pressure_msl,cloud_cover"
+    )
+    assert url_air.params["hourly"] == (
+        "us_aqi,uv_index,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide"
+    )
+
+
+def test_afternoon_hours_are_asked_for_on_a_24_hour_clock():
+    url, params = openmeteo.air_quality_request(CITY, START, pd.Timestamp("2027-01-01T23:00Z"))
+
+    assert params["end_hour"] == "2027-01-01T23:00"
 
 
 @pytest.mark.parametrize(
@@ -99,12 +152,19 @@ def test_a_missing_value_stays_missing():
     assert weather(answer)["temperature_c"].isna().tolist() == [False, False, True] + [False] * 3
 
 
-def test_a_changed_unit_is_refused():
-    answer = saved(WEATHER)
-    answer["hourly_units"]["wind_speed_10m"] = "m/s"
+@pytest.mark.parametrize(
+    ("fetch_it", "name", "variable", "ours", "theirs"),
+    [
+        (weather, WEATHER, "wind_speed_10m", "km/h", "m/s"),
+        (air_quality, AIR, "carbon_monoxide", "μg/m³", "mg/m³"),
+    ],
+)
+def test_a_changed_unit_is_refused(fetch_it, name, variable, ours, theirs):
+    answer = saved(name)
+    answer["hourly_units"][variable] = theirs
 
-    with pytest.raises(SourceError, match="wind_speed_10m.*km/h.*m/s"):
-        weather(answer)
+    with pytest.raises(SourceError, match=f"{variable}.*{ours}.*{theirs}"):
+        fetch_it(answer)
 
 
 def test_times_that_are_not_utc_are_refused():
@@ -114,65 +174,90 @@ def test_times_that_are_not_utc_are_refused():
         weather(answer)
 
 
-def test_an_empty_answer_is_an_error():
-    answer = saved(WEATHER)
-    answer["hourly"] = {name: [] for name in answer["hourly"]}
+@both_services
+def test_an_empty_answer_is_an_error(fetch_it, name):
+    answer = saved(name)
+    answer["hourly"] = {variable: [] for variable in answer["hourly"]}
 
     with pytest.raises(SourceError, match="no hours"):
-        weather(answer)
+        fetch_it(answer)
 
 
 def drop_hourly(answer):
     del answer["hourly"]
 
 
-def drop_variable(answer):
-    del answer["hourly"]["cloud_cover"]
+def make_hourly_a_list(answer):
+    answer["hourly"] = [1, 2, 3]
 
 
-def shorten_variable(answer):
-    answer["hourly"]["cloud_cover"].pop()
-
-
-def put_text_in_values(answer):
-    answer["hourly"]["cloud_cover"][0] = "cloudy"
+def drop_the_times(answer):
+    del answer["hourly"]["time"]
 
 
 def break_a_time(answer):
     answer["hourly"]["time"][0] = "yesterday"
 
 
-def make_hourly_a_list(answer):
-    answer["hourly"] = [1, 2, 3]
+def last_variable(answer):
+    return list(answer["hourly"])[-1]
 
 
+def drop_variable(answer):
+    del answer["hourly"][last_variable(answer)]
+
+
+def shorten_variable(answer):
+    answer["hourly"][last_variable(answer)].pop()
+
+
+def send_one_value_for_all_hours(answer):
+    answer["hourly"][last_variable(answer)] = 25
+
+
+def put_text_in_values(answer):
+    answer["hourly"][last_variable(answer)][0] = "25"
+
+
+def put_true_in_values(answer):
+    answer["hourly"][last_variable(answer)][0] = True
+
+
+@both_services
 @pytest.mark.parametrize(
     "damage",
     [
         drop_hourly,
+        make_hourly_a_list,
+        drop_the_times,
+        break_a_time,
         drop_variable,
         shorten_variable,
+        send_one_value_for_all_hours,
         put_text_in_values,
-        break_a_time,
-        make_hourly_a_list,
+        put_true_in_values,
     ],
 )
-def test_a_malformed_answer_is_an_error(damage):
-    answer = saved(WEATHER)
+def test_a_malformed_answer_is_an_error(fetch_it, name, damage):
+    answer = saved(name)
     damage(answer)
 
     with pytest.raises(SourceError, match="Open-Meteo"):
-        weather(answer)
+        fetch_it(answer)
 
 
+@both_services
 @pytest.mark.parametrize(
     ("answer", "status", "text"),
-    [(httpx.ReadTimeout("slow"), 200, "ReadTimeout"), ({"reason": "limit"}, 429, "HTTP 429")],
+    [
+        (httpx.ReadTimeout("slow"), 200, "ReadTimeout"),
+        ({"reason": "limit"}, 429, "HTTP 429.*limit"),
+    ],
     ids=["timeout", "rate limited"],
 )
-def test_a_source_that_does_not_answer_is_an_error(answer, status, text):
+def test_a_source_that_does_not_answer_is_an_error(fetch_it, name, answer, status, text):
     with pytest.raises(SourceError, match=text):
-        openmeteo.fetch_weather(client_returning(answer, status), CITY, START, END)
+        fetch_it(answer, status=status)
 
 
 def test_answers_from_2022_have_the_same_shape():

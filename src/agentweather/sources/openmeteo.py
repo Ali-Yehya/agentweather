@@ -1,7 +1,9 @@
 """Open-Meteo: our main source for weather, AQI, UV and pollutants. It needs no key.
 
-The same variables come from the past and the live services, so a model is trained on the same kind
-of data that it later sees. Air quality comes from a model, not from a sensor.
+The past and the live services give the same values, so a model is trained on the same kind of data
+that it later sees. There is one exception. The weather model behind both changed on 12 November
+2024, and since then the wind speed for Karachi is about a third lower than before.
+Air quality comes from a model, not from a sensor.
 """
 
 import httpx

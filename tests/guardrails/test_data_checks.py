@@ -78,3 +78,40 @@ def test_the_log_counts_values_without_showing_them(caplog):
 
 def test_every_column_we_fetch_has_limits():
     assert set(WEATHER) | set(AIR_QUALITY) | {"sensor_aqi"} == set(LIMITS)
+
+
+@pytest.mark.parametrize(
+    ("column", "highest"),
+    [
+        ("aqi", 300.0),
+        ("pm2_5_ugm3", 448.9),
+        ("pm10_ugm3", 642.6),
+        ("no2_ugm3", 215.2),
+        ("o3_ugm3", 680.0),
+        ("so2_ugm3", 260.1),
+        ("co_ugm3", 5014.0),
+        ("uv_index", 11.8),
+        ("temperature_c", 41.6),
+        ("wind_speed_kmh", 46.6),
+        ("precipitation_mm", 19.5),
+    ],
+)
+def test_twice_the_highest_value_seen_in_karachi_since_2022_still_passes(column, highest):
+    # The worst hours matter most, so the limits may never come close to real extremes.
+    factor = 1.3 if column in ("temperature_c", "uv_index") else 2
+
+    _, rejected = set_aside_impossible("Example", table(**{column: [highest * factor] * 3}))
+
+    assert rejected.empty
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("aqi", -1.0), ("aqi", 1001.0), ("sensor_aqi", -1.0), ("wind_speed_kmh", -1.0)]
+    + [("uv_index", 21.0), ("pressure_hpa", 101.3), ("cloud_cover_pct", 101.0)]
+    + [("pm10_ugm3", -1.0), ("no2_ugm3", -1.0), ("so2_ugm3", -1.0), ("co_ugm3", -1.0)],
+)
+def test_other_impossible_values_are_caught_too(column, value):
+    checked, _ = set_aside_impossible("Example", table(**{column: [value] * 3}))
+
+    assert checked[column].isna().all()
