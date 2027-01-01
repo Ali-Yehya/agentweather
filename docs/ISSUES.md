@@ -28,3 +28,15 @@ Only things that really happened, written when they happened.
 - **Cause:** Hopsworks 5.2.5 only allows `fsspec` below 2025.12, and the fix is in 2026.6.0. The newest Hopsworks client has the same limit.
 - **Fix:** override the limit. See decision 5.
 - **How we know it is fixed:** `pip-audit` reports no known vulnerabilities, the Hopsworks client still imports, and all tests pass.
+
+### 5. The Hopsworks login did not check who it was talking to
+- **What we saw:** a review of the day's code, before any real key was used, found that the login accepted any certificate.
+- **Cause:** the client's default for `hostname_verification` is off. The warning it would print was hidden, because the service check hides the client's output.
+- **Fix:** turned the check on. See decision 6.
+- **How we know it is fixed:** with the check on, a login to a server with a false certificate fails and the server receives nothing. A test fails if the setting is removed.
+
+### 6. A test passed although the code was wrong
+- **What we saw:** the service check was meant to report a model that never appears in the registry, and its test passed. With the real client code it printed "unexpected AttributeError" and left the test model behind.
+- **Cause:** our stand-in returned nothing in that case. The real 5.2.5 client crashes instead.
+- **Fix:** made the stand-ins for the model and the table behave like the real client, watched the tests fail, then fixed the clean-up.
+- **How we know it is fixed:** the corrected tests pass. The real registry still has to confirm it.

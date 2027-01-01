@@ -8,7 +8,7 @@ One entry per choice, written on the day it was made.
 - **Question:** are the default `gitleaks` rules enough for our four key types?
 - **Options:** the default rules, or the default rules plus our own.
 - **Choice:** add four rules in `.gitleaks.toml`.
-- **Why:** we scanned eight random fake keys, two per service. The default rules caught five. They missed a bare Groq key, a bare Hopsworks key, and an OpenWeather key inside a web address, which is the most likely way for that key to leak. With our rules all eight are caught.
+- **Why:** we scanned eight random fake keys, two per service. The default rules caught five. They missed a bare Groq key, a bare Hopsworks key, and an OpenWeather key inside a web address, which is the most likely way for that key to leak. With our rules all eight are caught. A review then tried more formats: the OpenWeather and AQICN rules missed keys in notebooks, in commands and sometimes in nested settings. We widened both. In a test with 1,280 random fake keys (four key types, eight formats, 40 each), the first version caught every key in 20 of the 32 combinations and the final version in all 32, with no false alarms in our own history.
 - **Cost:** a small file to maintain. A provider that changes its key format would need a new rule.
 
 ### 2. Print the type of an error, never its text
@@ -31,6 +31,7 @@ One entry per choice, written on the day it was made.
 - **Options:** the US Consulate station, the University of Karachi station (A401143), or another community sensor.
 - **Choice:** A401143. Readings go to the Feature Store only. Recorded test responses for AQICN are written by hand, not copied from the service.
 - **Why:** the consulate station stopped on 4 March 2025. A401143 was reporting on 1 January 2027. AQICN's terms don't allow cached or archived data to be redistributed, ask for credit to the project and the station's owner, and ask for notice by email before public non-profit use.
+- **In practice:** the service check says that a reading exists and how old it is, but not its value, because our logs are public.
 - **Cost:** no public file of real sensor readings. Several nearby sensors have stopped in recent weeks, so this one may stop too. Forecasts don't depend on it.
 
 ### 5. Use a patched `fsspec` against the Hopsworks limit
@@ -40,7 +41,14 @@ One entry per choice, written on the day it was made.
 - **Why:** the flaw lets a crafted file run code. We never open that kind of file, but a fix is better than an exception. The Hopsworks client uses `fsspec` in one place, which runs only inside its own cluster.
 - **Cost:** a combination that Hopsworks has not tested. The override should go when Hopsworks raises its limit.
 
-### 6. Limits we plan around
+### 6. Turn on the certificate check in the Hopsworks client
+- **Question:** is the client's default connection safe for our key?
+- **Options:** keep the default, or pass `hostname_verification=True`.
+- **Choice:** turn it on.
+- **Why:** the default is off, and the client then accepts any certificate. In a test with a fake key, it sent the key to a server with a made-up name. With the check on, it refused to connect.
+- **Cost:** none found. The real server has a normal public certificate.
+
+### 7. Limits we plan around
 These are published figures, read on 1 January 2027. The ones for our own accounts are added when the service check runs with real keys.
 
 | Service | Published limit | Note |
