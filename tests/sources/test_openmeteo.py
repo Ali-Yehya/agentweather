@@ -96,9 +96,11 @@ def test_the_request_names_our_city_the_right_service_and_every_variable():
 
 
 def test_afternoon_hours_are_asked_for_on_a_24_hour_clock():
-    url, params = openmeteo.air_quality_request(CITY, START, pd.Timestamp("2027-01-01T23:00Z"))
+    start, end = pd.Timestamp("2027-01-01T13:00Z"), pd.Timestamp("2027-01-01T23:00Z")
 
-    assert params["end_hour"] == "2027-01-01T23:00"
+    _, params = openmeteo.air_quality_request(CITY, start, end)
+
+    assert (params["start_hour"], params["end_hour"]) == ("2027-01-01T13:00", "2027-01-01T23:00")
 
 
 @pytest.mark.parametrize(

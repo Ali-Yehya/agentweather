@@ -1,8 +1,8 @@
 """Open-Meteo: our main source for weather, AQI, UV and pollutants. It needs no key.
 
 The past and the live services give the same values, so a model is trained on the same kind of data
-that it later sees. There is one exception. The weather model behind both changed on 12 November
-2024, and since then the wind speed for Karachi is about a third lower than before.
+that it later sees. There is one exception: since 12 November 2024 the wind speed for Karachi is
+almost 40% lower than before, probably because the weather model behind both was updated.
 Air quality comes from a model, not from a sensor.
 """
 
