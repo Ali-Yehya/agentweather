@@ -7,6 +7,7 @@ import json
 from time import sleep
 
 import httpx
+import pandas as pd
 
 from agentweather.guardrails.redact import redact
 
@@ -69,3 +70,27 @@ def _parse(source: str, body: bytes) -> dict:
     if not isinstance(answer, dict):
         raise SourceError(source, "the answer is not a JSON object")
     return answer
+
+
+def to_table(source: str, times: list, columns: dict[str, list], unit: str | None = None):
+    """Build a table with UTC times and number columns, or raise SourceError.
+
+    Times are ISO texts, or seconds since 1970 when unit is "s". None becomes a missing value.
+    """
+    try:
+        table = pd.DataFrame(columns, dtype=object).apply(pd.to_numeric).astype(float)
+        times = pd.to_datetime(times, utc=True, unit=unit, format=None if unit else "ISO8601")
+        table.insert(0, "event_time", times)
+    except (ValueError, TypeError, OverflowError) as error:
+        raise SourceError(source, f"unusable values ({type(error).__name__})") from None
+    if table.empty or table["event_time"].isna().any():
+        raise SourceError(source, "the answer has no hours, or an hour without a time")
+    return table
+
+
+def keep_range(source: str, table: pd.DataFrame, start, end) -> pd.DataFrame:
+    """Keep the hours from start to end, both included."""
+    kept = table[table["event_time"].between(start, end)].reset_index(drop=True)
+    if kept.empty:
+        raise SourceError(source, "the answer has none of the hours we asked for")
+    return kept

@@ -1,0 +1,85 @@
+{
+ "latitude": 24.850615,
+ "longitude": 66.992485,
+ "generationtime_ms": 0.07295608520507812,
+ "utc_offset_seconds": 0,
+ "timezone": "GMT",
+ "timezone_abbreviation": "GMT",
+ "elevation": 7.0,
+ "hourly_units": {
+  "time": "iso8601",
+  "temperature_2m": "°C",
+  "relative_humidity_2m": "%",
+  "precipitation": "mm",
+  "wind_speed_10m": "km/h",
+  "wind_direction_10m": "°",
+  "pressure_msl": "hPa",
+  "cloud_cover": "%"
+ },
+ "hourly": {
+  "time": [
+   "2027-01-01T05:00",
+   "2027-01-01T06:00",
+   "2027-01-01T07:00",
+   "2027-01-01T08:00",
+   "2027-01-01T09:00",
+   "2027-01-01T10:00"
+  ],
+  "temperature_2m": [
+   20.0,
+   22.4,
+   24.1,
+   25.1,
+   25.4,
+   25.2
+  ],
+  "relative_humidity_2m": [
+   18,
+   16,
+   13,
+   12,
+   11,
+   11
+  ],
+  "precipitation": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "wind_speed_10m": [
+   11.1,
+   11.6,
+   13.0,
+   13.2,
+   13.9,
+   14.2
+  ],
+  "wind_direction_10m": [
+   59,
+   57,
+   65,
+   68,
+   70,
+   66
+  ],
+  "pressure_msl": [
+   1020.0,
+   1020.1,
+   1019.5,
+   1018.5,
+   1017.4,
+   1016.8
+  ],
+  "cloud_cover": [
+   93,
+   98,
+   100,
+   98,
+   100,
+   100
+  ]
+ }
+}

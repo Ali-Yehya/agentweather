@@ -133,7 +133,9 @@ def test_an_answer_that_is_too_large_is_dropped(waits, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "body", [b"", b"<html>busy</html>", b"[1, 2]", b'{"hours": ', b"\xff\xfe", b"[" * 200_000]
+    "body",
+    [b"", b"<html>busy</html>", b"[1, 2]", b'{"hours": ', b"\xff\xfe", b"[" * 200_000],
+    ids=["empty", "a web page", "a list", "cut off", "not text", "nested too deep"],
 )
 def test_an_answer_that_is_not_a_json_object_is_refused(waits, body):
     with pytest.raises(SourceError, match="not a JSON object"):
