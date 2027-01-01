@@ -92,11 +92,14 @@ def check_aqicn(client: httpx.Client, token: str) -> str:
     # AQICN answers HTTP 200 even for a bad token, so the status field is what counts.
     if body.get("status") != "ok":
         raise CheckFailed(f"status {body.get('status')!r} (bad token or unknown station)")
+    if not isinstance(body["data"]["aqi"], int | float):  # AQICN sends "-" when it has no value
+        raise CheckFailed(f"station {AQICN_STATION} has no AQI value")
     reading_time = datetime.fromisoformat(body["data"]["time"]["iso"])
     hours_old = (datetime.now(UTC) - reading_time).total_seconds() / 3600
     if hours_old > STALE_AFTER_HOURS:
         raise CheckFailed(f"station {AQICN_STATION}: last reading is {hours_old:.0f} hours old")
-    return f"station {AQICN_STATION}: AQI {body['data']['aqi']}, {hours_old:.1f} hours old"
+    # The value itself stays out of our public logs: AQICN's terms forbid passing its data on.
+    return f"station {AQICN_STATION} has an AQI value, {hours_old:.1f} hours old"
 
 
 def check_groq(client: httpx.Client, key: str) -> str:
@@ -135,7 +138,27 @@ def connect_hopsworks():
         project=values["HOPSWORKS_PROJECT"],
         api_key_value=values["HOPSWORKS_API_KEY"],
         engine="python",
+        hostname_verification=True,  # the default, False, skips the server's certificate check
     )
+
+
+@contextlib.contextmanager
+def deleted_afterwards(item):
+    """Always delete a test table or model, without letting a failed delete hide the first error."""
+    first_error = None
+    try:
+        yield
+    except Exception as error:
+        first_error = error
+    if item.id is not None:  # it has an id only once Hopsworks has registered it
+        try:
+            item.delete()
+        except Exception as error:
+            before = f"{describe(first_error)}; " if first_error else ""
+            problem = f"'{TEST_NAME}' could not be deleted: {type(error).__name__}"
+            raise CheckFailed(before + problem) from None
+    if first_error:
+        raise first_error
 
 
 def check_registry(project) -> str:
@@ -144,12 +167,18 @@ def check_registry(project) -> str:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         Path(folder, "model.txt").write_text("a tiny test model", encoding="utf-8")
         model = registry.python.create_model(name=TEST_NAME, description="Deleted after the check")
-        start = time.perf_counter()
-        saved = model.save(folder)
-        seconds = time.perf_counter() - start
-    if saved is None:
-        raise CheckFailed("the model was uploaded but did not appear in the registry")
-    saved.delete()
+        with deleted_afterwards(model):
+            start = time.perf_counter()
+            try:
+                model.save(folder)
+            except AttributeError:
+                if model.id is None:
+                    raise
+                # Client 5.2.5 crashes like this when it gives up waiting for the saved model.
+                raise CheckFailed(
+                    "the model was saved but did not appear in the registry"
+                ) from None
+            seconds = time.perf_counter() - start
     return f"saved a test model in {seconds:.1f} s, then deleted it"
 
 
@@ -176,20 +205,24 @@ def check_feature_store(project) -> str:
         stream=False,  # write directly, without Kafka or a Spark job
         statistics_config=False,
     )
-    try:
+    with deleted_afterwards(table):
         start = time.perf_counter()
         table.insert(rows, wait=True)
         written = time.perf_counter()
         stored = table.read().sort_values("id")
         finished = time.perf_counter()
-    finally:
-        if table.id is not None:  # the table exists only after the first successful write
-            table.delete()
     if stored["id"].tolist() != rows["id"].tolist() or (
         stored["value"].tolist() != rows["value"].tolist()
     ):
         raise CheckFailed("the rows read back differ from the rows written")
     return f"wrote 10 rows in {written - start:.1f} s, read them in {finished - written:.1f} s"
+
+
+def describe(error: Exception) -> str:
+    """Our own messages are safe to print. Anything else may carry a key in its text."""
+    if isinstance(error, CheckFailed | ConfigError):
+        return str(error)
+    return f"unexpected {type(error).__name__}"
 
 
 def run_check(service: str, check: Callable[[], str]) -> Result:
@@ -198,10 +231,8 @@ def run_check(service: str, check: Callable[[], str]) -> Result:
         # The Hopsworks client prints links that contain our project number.
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             ok, detail = True, check()
-    except (CheckFailed, ConfigError) as error:
-        ok, detail = False, str(error)
-    except Exception as error:  # anything else may carry a key in its text
-        ok, detail = False, f"unexpected {type(error).__name__}"
+    except Exception as error:
+        ok, detail = False, describe(error)
     return Result(service, ok, time.perf_counter() - start, detail)
 
 

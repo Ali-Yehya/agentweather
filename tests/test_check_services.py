@@ -21,10 +21,10 @@ def client_returning(status=200, body=None, headers=None):
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def aqicn_body(reading_time):
+def aqicn_body(reading_time, aqi=151):
     return {
         "status": "ok",
-        "data": {"aqi": 151, "time": {"iso": reading_time.isoformat()}, "city": {"name": "x"}},
+        "data": {"aqi": aqi, "time": {"iso": reading_time.isoformat()}, "city": {"name": "x"}},
     }
 
 
@@ -56,10 +56,20 @@ def test_aqicn_station_that_stopped_reporting_is_a_failure():
         cs.check_aqicn(client, PLANTED_KEY)
 
 
-def test_aqicn_recent_reading_passes():
+def test_aqicn_recent_reading_passes_without_publishing_the_reading():
     client = client_returning(200, aqicn_body(datetime.now(UTC) - timedelta(hours=1)))
 
-    assert "AQI 151" in cs.check_aqicn(client, PLANTED_KEY)
+    detail = cs.check_aqicn(client, PLANTED_KEY)
+
+    assert "1.0 hours old" in detail
+    assert "151" not in detail  # the log is public, and AQICN's terms forbid passing data on
+
+
+def test_aqicn_station_without_a_value_is_a_failure():
+    client = client_returning(200, aqicn_body(datetime.now(UTC), aqi="-"))
+
+    with pytest.raises(cs.CheckFailed, match="no AQI value"):
+        cs.check_aqicn(client, PLANTED_KEY)
 
 
 def groq_client(content="ok", finish_reason="stop"):
@@ -153,41 +163,48 @@ def test_open_meteo_without_the_hours_we_need_is_a_failure():
 
 
 class FakeTable:
-    """Like the real table, it exists on the server (has an id) only after the first insert."""
+    """Like the real table, it gets an id when it is registered, before any data is written."""
 
-    def __init__(self, lose_rows=0, fail_on_read=False, fail_on_insert=False):
-        self.lose_rows, self.fail_on_read = lose_rows, fail_on_read
-        self.fail_on_insert = fail_on_insert
+    def __init__(self, lose_rows=0, insert_error=None, read_error=None, delete_error=None):
+        self.lose_rows = lose_rows
+        self.insert_error, self.read_error = insert_error, read_error
+        self.delete_error = delete_error
         self.id, self.deleted = None, False
 
     def insert(self, frame, wait):
-        if self.fail_on_insert:
-            raise ConnectionError("storage is not reachable")
         self.id, self.frame = 7, frame
+        if self.insert_error:
+            raise self.insert_error
 
     def read(self):
-        if self.fail_on_read:
-            raise RuntimeError("read broke")
+        if self.read_error:
+            raise self.read_error
         # The real store gives no promise about row order.
         return self.frame.iloc[self.lose_rows :].iloc[::-1]
 
     def delete(self):
-        if self.id is None:
-            raise AttributeError("nothing to delete")
+        if self.delete_error:
+            raise self.delete_error
         self.deleted = True
 
 
 class FakeModel:
-    def __init__(self, fail_on_save=False, never_registered=False):
-        self.fail_on_save, self.never_registered = fail_on_save, never_registered
-        self.deleted = False
+    def __init__(self, fail_on_upload=False, never_appears=False):
+        self.fail_on_upload, self.never_appears = fail_on_upload, never_appears
+        self.id, self.deleted = None, False
 
     def save(self, folder):
-        if self.fail_on_save:
+        if self.fail_on_upload:
             raise RuntimeError("upload broke")
-        return None if self.never_registered else self
+        self.id = "service_check_1"
+        if self.never_appears:
+            # What the real 5.2.5 client does when it gives up waiting for the model.
+            raise AttributeError("'NoneType' object has no attribute 'get_url'")
+        return self
 
     def delete(self):
+        if self.id is None:
+            raise AttributeError("nothing to delete")
         self.deleted = True
 
 
@@ -238,18 +255,35 @@ def test_feature_store_check_notices_lost_rows(delta_available):
 
 
 def test_test_table_is_deleted_even_when_reading_breaks(delta_available):
-    project = FakeProject(table=FakeTable(fail_on_read=True))
+    project = FakeProject(table=FakeTable(read_error=RuntimeError("read broke")))
 
     assert not cs.run_check("Feature Store", lambda: cs.check_feature_store(project)).ok
     assert project.table.deleted
 
 
-def test_a_failed_first_write_reports_the_write_and_not_the_cleanup(delta_available):
-    project = FakeProject(table=FakeTable(fail_on_insert=True))
+def test_a_failed_write_is_reported_and_its_empty_table_is_deleted(delta_available):
+    project = FakeProject(table=FakeTable(insert_error=ConnectionError("no storage")))
 
     result = cs.run_check("Feature Store", lambda: cs.check_feature_store(project))
 
     assert "ConnectionError" in result.detail
+    assert project.table.deleted
+
+
+def test_a_failed_delete_does_not_hide_the_first_error(delta_available):
+    table = FakeTable(insert_error=ConnectionError(), delete_error=PermissionError())
+
+    result = cs.run_check("Feature Store", lambda: cs.check_feature_store(FakeProject(table)))
+
+    assert "ConnectionError" in result.detail
+    assert "could not be deleted: PermissionError" in result.detail
+
+
+def test_a_table_left_behind_is_a_failure_even_when_all_else_worked(delta_available):
+    table = FakeTable(delete_error=PermissionError())
+
+    with pytest.raises(cs.CheckFailed, match="could not be deleted"):
+        cs.check_feature_store(FakeProject(table))
 
 
 def test_feature_store_check_explains_why_windows_cannot_write(monkeypatch):
@@ -267,15 +301,33 @@ def test_registry_check_saves_and_cleans_up():
 
 
 def test_a_model_that_was_never_saved_is_not_deleted():
-    project = FakeProject(model=FakeModel(fail_on_save=True))
+    project = FakeProject(model=FakeModel(fail_on_upload=True))
 
     assert not cs.run_check("Registry", lambda: cs.check_registry(project)).ok
     assert not project.model.deleted
 
 
-def test_a_model_that_never_shows_up_in_the_registry_is_a_failure():
+def test_a_model_that_never_shows_up_in_the_registry_is_reported_and_deleted():
+    project = FakeProject(model=FakeModel(never_appears=True))
+
     with pytest.raises(cs.CheckFailed, match="did not appear"):
-        cs.check_registry(FakeProject(model=FakeModel(never_registered=True)))
+        cs.check_registry(project)
+
+    assert project.model.deleted
+
+
+def test_hopsworks_login_checks_the_server_certificate(monkeypatch):
+    import hopsworks
+
+    used = {}
+    monkeypatch.setenv("HOPSWORKS_API_KEY", PLANTED_KEY)
+    monkeypatch.setenv("HOPSWORKS_PROJECT", "example")
+    monkeypatch.setattr(hopsworks, "login", lambda **options: used.update(options))
+
+    cs.connect_hopsworks()
+
+    # The client's own default is False, which would send our key to any server that answers.
+    assert used["hostname_verification"] is True
 
 
 def test_project_link_printed_by_the_client_is_hidden(capsys):
