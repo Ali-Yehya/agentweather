@@ -35,7 +35,18 @@ def test_the_station_is_the_one_we_chose():
 
     aqicn.fetch_reading(client, KEY)
 
-    assert client.calls[0].url.path == "/feed/A401143/"
+    url = client.calls[0].url
+    assert (url.host, url.path) == ("api.waqi.info", "/feed/A401143/")
+    assert dict(url.params) == {"token": KEY}
+
+
+@pytest.mark.parametrize("status", ["nug", None, {"aqi": 987}, "error"])
+def test_a_refused_answer_never_shows_a_reading(status):
+    # The terms of AQICN don't allow its readings in our public logs.
+    with pytest.raises(SourceError) as error:
+        reading(answer(aqi=987) | {"status": status})
+
+    assert "987" not in str(error.value)
 
 
 @pytest.mark.parametrize(
@@ -44,6 +55,7 @@ def test_the_station_is_the_one_we_chose():
         ({"status": "error", "data": f"Invalid key {KEY}"}, 200, "Invalid key"),
         ({"status": "error", "message": "Unknown station"}, 200, "Unknown station"),
         (answer(aqi="-"), 200, "no AQI"),
+        (answer(aqi=True), 200, "AQICN"),
         (answer(time="soon"), 200, "AQICN"),
         (answer(time="2027-01-01T15:40:00"), 200, "timezone"),
         ({"status": "ok", "data": []}, 200, "AQICN"),
@@ -55,6 +67,7 @@ def test_the_station_is_the_one_we_chose():
         "bad key",
         "no station",
         "no value",
+        "true for a value",
         "bad time",
         "time without zone",
         "malformed",

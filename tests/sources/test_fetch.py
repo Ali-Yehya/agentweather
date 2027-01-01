@@ -67,7 +67,7 @@ def test_every_request_has_a_timeout():
 
     get_json(client, "Example", URL, {})
 
-    assert all(client.calls[0].extensions["timeout"].values())
+    assert set(client.calls[0].extensions["timeout"].values()) == {20}
 
 
 @pytest.mark.parametrize(
@@ -96,7 +96,7 @@ def test_a_lasting_problem_stops_after_three_tries(waits, answer, text):
         get_json(client, "Example", URL, {})
 
     assert len(client.calls) == 3
-    assert len(waits) == 2
+    assert waits == [2, 4]
 
 
 def test_the_wait_a_server_asks_for_is_respected(waits):
@@ -108,7 +108,7 @@ def test_the_wait_a_server_asks_for_is_respected(waits):
 
 
 def test_a_very_long_wait_is_not_worth_it(waits):
-    client = client_for(httpx.Response(429, headers={"retry-after": "3600"}))
+    client = client_for(httpx.Response(429, headers={"retry-after": "31"}))
 
     with pytest.raises(SourceError, match="HTTP 429"):
         get_json(client, "Example", URL, {})
@@ -125,11 +125,54 @@ def test_our_own_mistake_is_not_repeated_and_the_reason_is_shown(waits):
     assert len(client.calls) == 1
 
 
-def test_an_answer_that_is_too_large_is_dropped(waits, monkeypatch):
-    monkeypatch.setattr(fetch, "MAX_BYTES", 1000)
+def streaming(part, count, **options):
+    """A client whose answer comes in parts, and a list that shows how many were really sent."""
+    sent = []
+
+    def parts():
+        for _ in range(count):
+            sent.append(part)
+            yield part
+
+    answer = httpx.Response(200, content=parts(), **options)
+    return httpx.Client(transport=httpx.MockTransport(lambda request: answer)), sent
+
+
+def test_reading_stops_soon_after_the_size_limit():
+    client, sent = streaming(b"x" * 1_000_000, 50)
 
     with pytest.raises(SourceError, match="larger than"):
-        get_json(client_for(httpx.Response(200, content=b"x" * 1001)), "Example", URL, {})
+        get_json(client, "Example", URL, {})
+
+    assert len(sent) == 6
+
+
+def test_an_answer_that_drips_in_slowly_is_given_up(monkeypatch):
+    clock = iter(range(0, 10_000, 19))  # every part takes 19 seconds, just under the timeout
+    monkeypatch.setattr(fetch, "monotonic", lambda: next(clock))
+    client, sent = streaming(b" ", 500)
+
+    with pytest.raises(SourceError, match="took too long"):
+        get_json(client, "Example", URL, {})
+
+    assert len(sent) < 10
+
+
+def test_compressed_answers_are_refused_because_they_can_hide_their_size():
+    client, sent = streaming(b"x", 1, headers={"content-encoding": "gzip"})
+
+    with pytest.raises(SourceError, match="compressed"):
+        get_json(client, "Example", URL, {})
+
+    assert sent == []
+
+
+def test_we_ask_for_an_answer_that_is_not_compressed(waits):
+    client = client_for(ok())
+
+    get_json(client, "Example", URL, {})
+
+    assert client.calls[0].headers["accept-encoding"] == "identity"
 
 
 @pytest.mark.parametrize(
@@ -157,3 +200,24 @@ def test_no_error_ever_shows_the_key(waits, answer):
     assert KEY not in str(error.value)
     assert "Example" in str(error.value)
     assert error.value.__suppress_context__ or error.value.__context__ is None
+
+
+def test_a_key_is_hidden_even_where_a_long_message_is_cut(monkeypatch):
+    monkeypatch.setenv("OPENWEATHER_API_KEY", KEY)
+
+    for length in range(150, 205):
+        answer = httpx.Response(401, json={"message": "x" * length + " " + KEY})
+        with pytest.raises(SourceError) as error:
+            get_json(client_for(answer), "Example", URL, {})
+
+        assert "not-a" not in str(error.value)
+        assert len(str(error.value)) < 250
+
+
+def test_an_error_shows_the_words_of_the_service_but_never_its_data(waits):
+    body = {"status": "error", "data": {"aqi": 987}, "other": 987}
+
+    with pytest.raises(SourceError, match="HTTP 500") as error:
+        get_json(client_for(httpx.Response(500, json=body)), "Example", URL, {})
+
+    assert "987" not in str(error.value)

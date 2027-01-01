@@ -48,6 +48,18 @@ def test_a_key_we_do_not_hold_is_hidden_by_where_it_stands(text, safe):
     assert safe in cleaned
 
 
+@pytest.mark.parametrize("written", [f"{PLANTED} and {PLANTED}", "appid=abc123 then appid=abc123"])
+def test_every_copy_of_a_key_is_hidden(planted_key, written):
+    cleaned = redact(written)
+
+    assert cleaned.count(HIDDEN) == 2
+    assert PLANTED not in cleaned and "abc123" not in cleaned
+
+
+def test_our_own_key_in_an_address_is_replaced_once(planted_key):
+    assert redact(f"/w?appid={PLANTED}&units=metric") == f"/w?appid={HIDDEN}&units=metric"
+
+
 def test_ordinary_text_is_left_alone():
     text = "Open-Meteo: 72 hours, 2 gaps, max tokens 8000, key event_time"
 
@@ -67,6 +79,15 @@ def test_logs_from_any_library_are_cleaned(planted_key, clean_logging, caplog):
     assert "GET https://x.test/" in caplog.text
     assert "ValueError" in caplog.text
     assert PLANTED not in caplog.text
+
+
+def test_a_badly_written_log_line_does_not_stop_the_program(clean_logging, caplog):
+    hide_keys_in_logs()
+
+    logging.getLogger("some.library").warning("%d hours", "appid=abc123")
+
+    assert "%d hours" in caplog.text
+    assert "abc123" not in caplog.text
 
 
 def test_an_error_that_stops_the_program_is_printed_without_the_key():

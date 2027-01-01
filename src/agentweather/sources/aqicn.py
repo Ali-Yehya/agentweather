@@ -7,7 +7,7 @@ passed on, so its values stay out of this public repo, its logs and its images.
 import httpx
 import pandas as pd
 
-from agentweather.sources.fetch import SourceError, get_json, to_table
+from agentweather.sources.fetch import SourceError, get_json, reason_given, to_table
 
 STATION = "A401143"  # University of Karachi
 URL = f"https://api.waqi.info/feed/{STATION}/"
@@ -19,13 +19,12 @@ def fetch_reading(client: httpx.Client, token: str) -> pd.DataFrame:
     answer = get_json(client, SOURCE, URL, {"token": token})
     # It answers HTTP 200 even for a bad token, so the status field is what counts.
     if answer.get("status") != "ok":
-        reason = answer.get("data") or answer.get("message")
-        raise SourceError(SOURCE, f"status {answer.get('status')!r}: {str(reason)[:200]}")
+        raise SourceError(SOURCE, f"refused, {reason_given(answer)}")
     try:
         aqi, time = answer["data"]["aqi"], pd.Timestamp(answer["data"]["time"]["iso"])
     except (KeyError, TypeError, ValueError):
         raise SourceError(SOURCE, "the answer does not have the expected parts") from None
-    if not isinstance(aqi, int | float):  # it sends "-" when the station has no value
+    if isinstance(aqi, str):  # it sends "-" when the station has no value
         raise SourceError(SOURCE, "the station has no AQI value")
     if time.tzinfo is None:
         raise SourceError(SOURCE, "the time has no timezone")

@@ -12,7 +12,7 @@ from urllib.parse import quote, quote_plus
 
 from agentweather.config import SECRET_NAMES
 
-HIDDEN = "[key hidden]"
+HIDDEN = "[key-hidden]"  # without a space, so that the patterns below see it as one piece
 
 # Keys we don't hold ourselves, found by where they stand in the text.
 PATTERNS = [
@@ -41,7 +41,12 @@ def hide_keys_in_logs() -> None:
 
     def make_clean_record(*args, **kwargs) -> logging.LogRecord:
         record = make_record(*args, **kwargs)
-        record.msg, record.args = redact(record.getMessage()), ()
+        try:
+            message = record.getMessage()
+        except (TypeError, ValueError):
+            # Logging would only complain about such a line, so it may not stop the program here.
+            message = f"{record.msg} {record.args}"
+        record.msg, record.args = redact(message), ()
         if record.exc_info:
             # Formatters use this text, when it is there, in place of the original error.
             record.exc_text = redact("".join(traceback.format_exception(*record.exc_info)).rstrip())
