@@ -1,0 +1,40 @@
+# Secrets: only .env.example is ever committed
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+
+# The internship brief is not ours to publish
+docs/brief/
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+coverage.xml
+htmlcov/
+
+# Generated data and models stay out of git
+data/
+models/
+*.parquet
+*.pkl
+*.joblib
+*.pt
+!reports/models/
+
+# Local tools and editors
+.tools/
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
