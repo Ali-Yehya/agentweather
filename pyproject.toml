@@ -17,6 +17,7 @@ dev = [
     "pre-commit>=4.0",
     "pytest>=8.0",
     "pytest-cov>=6.0",
+    "rich>=15.0.0",
     "ruff>=0.9",
 ]
 
@@ -41,6 +42,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "S"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["scripts"]
 addopts = "-ra --strict-markers"
 markers = ["slow: takes more than a few seconds; run with -m slow"]
 
