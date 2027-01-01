@@ -4,22 +4,36 @@ Run:  uv run python scripts/check_services.py
 
 OpenWeather and AQICN take their key in the URL, and httpx puts the full URL in its error messages
 and its log lines. So this script never prints an exception's text, only its type or status code.
+
+The Feature Store check writes a Delta table, which the Hopsworks client can do only on Linux.
+On Windows, run it in WSL or through the "Service check" workflow on GitHub.
 """
 
+import contextlib
+import functools
+import importlib.util
+import io
 import logging
+import os
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
+import pandas as pd
 
 from agentweather.config import City, ConfigError, load_city, load_env_file, require_settings
 
 AQICN_STATION = "A401143"  # University of Karachi
 GROQ_MODEL = "openai/gpt-oss-20b"
 STALE_AFTER_HOURS = 24
+HOPSWORKS_HOST = "eu-west.cloud.hopsworks.ai"
+TEST_NAME = "service_check"
+CAN_WRITE_DELTA = importlib.util.find_spec("deltalake") is not None
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
@@ -112,10 +126,74 @@ def check_groq(client: httpx.Client, key: str) -> str:
     return f"{GROQ_MODEL} answered; {limits}; models: {names}"
 
 
+def connect_hopsworks():
+    import hopsworks  # slow to import, so only when it is needed
+
+    values = require_settings("HOPSWORKS_API_KEY", "HOPSWORKS_PROJECT")
+    return hopsworks.login(
+        host=os.environ.get("HOPSWORKS_HOST", "").strip() or HOPSWORKS_HOST,
+        project=values["HOPSWORKS_PROJECT"],
+        api_key_value=values["HOPSWORKS_API_KEY"],
+        engine="python",
+    )
+
+
+def check_registry(project) -> str:
+    """Save a tiny model, then delete it."""
+    registry = project.get_model_registry()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        Path(folder, "model.txt").write_text("a tiny test model", encoding="utf-8")
+        model = registry.python.create_model(name=TEST_NAME, description="Deleted after the check")
+        start = time.perf_counter()
+        model.save(folder)
+        seconds = time.perf_counter() - start
+    model.delete()
+    return f"saved a test model in {seconds:.1f} s, then deleted it"
+
+
+def check_feature_store(project) -> str:
+    """Write 10 rows to a test table, read them back, then delete the table."""
+    if not CAN_WRITE_DELTA:
+        raise CheckFailed(
+            "Delta tables can't be written from Windows. Run this in WSL or on GitHub"
+        )
+    rows = pd.DataFrame(
+        {
+            "id": range(10),
+            "event_time": pd.date_range("2027-01-01", periods=10, freq="h", tz="UTC"),
+            "value": [n / 10 for n in range(10)],
+        }
+    )
+    table = project.get_feature_store().create_feature_group(
+        name=TEST_NAME,
+        description="Deleted after the check",
+        primary_key=["id"],
+        event_time="event_time",
+        online_enabled=False,
+        time_travel_format="DELTA",
+        statistics_config=False,
+    )
+    try:
+        start = time.perf_counter()
+        table.insert(rows, wait=True)
+        written = time.perf_counter()
+        stored = table.read().sort_values("id")
+        finished = time.perf_counter()
+    finally:
+        table.delete()
+    if stored["id"].tolist() != rows["id"].tolist() or (
+        stored["value"].tolist() != rows["value"].tolist()
+    ):
+        raise CheckFailed("the rows read back differ from the rows written")
+    return f"wrote 10 rows in {written - start:.1f} s, read them in {finished - written:.1f} s"
+
+
 def run_check(service: str, check: Callable[[], str]) -> Result:
     start = time.perf_counter()
     try:
-        ok, detail = True, check()
+        # The Hopsworks client prints links that contain our project number.
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            ok, detail = True, check()
     except (CheckFailed, ConfigError) as error:
         ok, detail = False, str(error)
     except Exception as error:  # anything else may carry a key in its text
@@ -129,7 +207,7 @@ def run_all(checks: dict[str, Callable[[], str]]) -> int:
         result = run_check(service, check)
         results.append(result)
         print(
-            f"{'PASS' if result.ok else 'FAIL'}  {service:<12} {result.seconds:6.1f} s  "
+            f"{'PASS' if result.ok else 'FAIL'}  {service:<13} {result.seconds:6.1f} s  "
             f"{result.detail}",
             flush=True,
         )
@@ -146,6 +224,8 @@ def main() -> int:
     def setting(name: str) -> str:
         return require_settings(name)[name]
 
+    project = functools.cache(connect_hopsworks)
+
     with httpx.Client(timeout=20) as client:
         return run_all(
             {
@@ -155,6 +235,9 @@ def main() -> int:
                 ),
                 "AQICN": lambda: check_aqicn(client, setting("AQICN_TOKEN")),
                 "Groq": lambda: check_groq(client, setting("GROQ_API_KEY")),
+                "Hopsworks": lambda: project() and "connected to the project",
+                "Registry": lambda: check_registry(project()),
+                "Feature Store": lambda: check_feature_store(project()),
             }
         )
 

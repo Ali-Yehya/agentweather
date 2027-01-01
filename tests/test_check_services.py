@@ -150,3 +150,114 @@ def test_open_meteo_without_the_hours_we_need_is_a_failure():
 
     with pytest.raises(cs.CheckFailed, match="no hourly values"):
         cs.check_open_meteo(client_returning(200, body), CITY)
+
+
+class FakeTable:
+    def __init__(self, lose_rows=0, fail_on_read=False):
+        self.lose_rows, self.fail_on_read = lose_rows, fail_on_read
+        self.deleted = False
+
+    def insert(self, frame, wait):
+        self.frame = frame
+
+    def read(self):
+        if self.fail_on_read:
+            raise RuntimeError("read broke")
+        # The real store gives no promise about row order.
+        return self.frame.iloc[self.lose_rows :].iloc[::-1]
+
+    def delete(self):
+        self.deleted = True
+
+
+class FakeModel:
+    def __init__(self, fail_on_save=False):
+        self.fail_on_save, self.deleted = fail_on_save, False
+
+    def save(self, folder):
+        if self.fail_on_save:
+            raise RuntimeError("upload broke")
+
+    def delete(self):
+        self.deleted = True
+
+
+class FakeProject:
+    """Only the few calls the check makes. It prints a project link, as the real client does."""
+
+    def __init__(self, table=None, model=None):
+        self.table, self.model = table, model
+        self.python = self
+
+    def get_feature_store(self):
+        print("explore it here https://example.test/p/12345")
+        return self
+
+    get_model_registry = get_feature_store
+
+    def create_feature_group(self, **options):
+        self.options = options
+        return self.table
+
+    def create_model(self, **options):
+        return self.model
+
+
+@pytest.fixture
+def delta_available(monkeypatch):
+    monkeypatch.setattr(cs, "CAN_WRITE_DELTA", True)
+
+
+def test_feature_store_check_writes_reads_and_cleans_up(delta_available):
+    project = FakeProject(table=FakeTable())
+
+    detail = cs.check_feature_store(project)
+
+    assert "10 rows" in detail
+    assert project.table.deleted
+    assert project.options["time_travel_format"] == "DELTA"
+    assert project.options["online_enabled"] is False
+
+
+def test_feature_store_check_notices_lost_rows(delta_available):
+    project = FakeProject(table=FakeTable(lose_rows=2))
+
+    with pytest.raises(cs.CheckFailed, match="differ"):
+        cs.check_feature_store(project)
+
+    assert project.table.deleted
+
+
+def test_test_table_is_deleted_even_when_reading_breaks(delta_available):
+    project = FakeProject(table=FakeTable(fail_on_read=True))
+
+    assert not cs.run_check("Feature Store", lambda: cs.check_feature_store(project)).ok
+    assert project.table.deleted
+
+
+def test_feature_store_check_explains_why_windows_cannot_write(monkeypatch):
+    monkeypatch.setattr(cs, "CAN_WRITE_DELTA", False)
+
+    with pytest.raises(cs.CheckFailed, match="WSL"):
+        cs.check_feature_store(FakeProject())
+
+
+def test_registry_check_saves_and_cleans_up():
+    project = FakeProject(model=FakeModel())
+
+    assert "saved" in cs.check_registry(project)
+    assert project.model.deleted
+
+
+def test_a_model_that_was_never_saved_is_not_deleted():
+    project = FakeProject(model=FakeModel(fail_on_save=True))
+
+    assert not cs.run_check("Registry", lambda: cs.check_registry(project)).ok
+    assert not project.model.deleted
+
+
+def test_project_link_printed_by_the_client_is_hidden(capsys):
+    cs.run_all({"Registry": lambda: cs.check_registry(FakeProject(model=FakeModel()))})
+
+    printed = capsys.readouterr()
+    assert "12345" not in printed.out + printed.err
