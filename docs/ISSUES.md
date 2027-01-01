@@ -21,4 +21,10 @@ Only things that really happened, written when they happened.
 - **What we saw:** after installing `hopsworks[python]` on Windows, no Delta package was present.
 - **Cause:** the package list installs `hops-deltalake` only on Linux and Apple Silicon.
 - **Fix:** run Feature Store writes in WSL (Ubuntu 24.04) or on GitHub. See decision 3.
-- **How we know it is fixed:** not confirmed yet. It needs a real write with an account.
+- **How we know it is fixed:** partly. The Delta package installs and imports in WSL, and all tests pass there. A real write still needs an account.
+
+### 4. Adding Hopsworks brought in a package with a known vulnerability
+- **What we saw:** `pip-audit` reported `fsspec` 2025.10.0, PYSEC-2026-4217 (CVE-2026-104851), before the change was committed.
+- **Cause:** Hopsworks 5.2.5 only allows `fsspec` below 2025.12, and the fix is in 2026.6.0. The newest Hopsworks client has the same limit.
+- **Fix:** override the limit. See decision 5.
+- **How we know it is fixed:** `pip-audit` reports no known vulnerabilities, the Hopsworks client still imports, and all tests pass.

@@ -24,6 +24,7 @@ One entry per choice, written on the day it was made.
 - **Choice:** pin `hopsworks[python]==5.2.5`, keep Delta, and run anything that writes to the Feature Store on GitHub or in WSL.
 - **Why:** the hosted cluster reports version 5.2.5, and the client expects the same major and minor version. The package that writes Delta directly, `hops-deltalake`, has builds for Linux and Apple Silicon only. Without it the client falls back to a route that starts a Spark job, which is slow.
 - **Cost:** two Python environments on the laptop. The scheduled jobs are not affected, because GitHub runners are Linux.
+- **Still open:** direct Delta writes from outside need Hopsworks to expose its storage servers to the internet. We could not confirm that without an account. The service check tests it. If it fails, the alternative is the Kafka and Spark route.
 
 ### 4. Use the University of Karachi station as the AQICN check, and keep its data out of the repo
 - **Question:** which live station, and what are we allowed to do with its readings?
@@ -31,3 +32,20 @@ One entry per choice, written on the day it was made.
 - **Choice:** A401143. Readings go to the Feature Store only. Recorded test responses for AQICN are written by hand, not copied from the service.
 - **Why:** the consulate station stopped on 4 March 2025. A401143 was reporting on 1 January 2027. AQICN's terms don't allow cached or archived data to be redistributed, ask for credit to the project and the station's owner, and ask for notice by email before public non-profit use.
 - **Cost:** no public file of real sensor readings. Several nearby sensors have stopped in recent weeks, so this one may stop too. Forecasts don't depend on it.
+
+### 5. Use a patched `fsspec` against the Hopsworks limit
+- **Question:** the dependency audit found CVE-2026-104851 in `fsspec` 2025.10.0. What do we do about it?
+- **Options:** ignore the finding with a reason, or override the version limit that Hopsworks sets.
+- **Choice:** override it in `pyproject.toml`, so that `fsspec` 2026.6.0 or later is installed.
+- **Why:** the flaw lets a crafted file run code. We never open that kind of file, but a fix is better than an exception. The Hopsworks client uses `fsspec` in one place, which runs only inside its own cluster.
+- **Cost:** a combination that Hopsworks has not tested. The override should go when Hopsworks raises its limit.
+
+### 6. Limits we plan around
+These are published figures, read on 1 January 2027. The ones for our own accounts are added when the service check runs with real keys.
+
+| Service | Published limit | Note |
+|---|---|---|
+| Groq, free plan | 10 requests a minute, 100 a day, 8,000 tokens a minute and 200,000 a day, for each of `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` | Older guides say 1,000 a day. The Qwen model is a preview and can be withdrawn at short notice |
+| Hopsworks, free plan | One project, "capped capacity" | The older figures (50 GB offline storage, a limit on models) are no longer published, so we keep the plan's careful use of storage and models |
+| OpenWeather, free plan | 60 calls a minute, 1,000,000 a month | Hourly weather history is not included. Pollution history is |
+| Open-Meteo | 600 calls a minute, 5,000 an hour, 10,000 a day, 300,000 a month | Long date ranges count as more than one call, which matters for the backfill on Day 4 |
