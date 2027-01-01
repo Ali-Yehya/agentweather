@@ -175,9 +175,11 @@ def test_past_runs_use_past_weather_and_skip_the_sources_without_history(keys):
 
     run = ingest.run(client, CITY, START, END, past=True)
 
-    hosts = [call.url.host for call in client.calls]
-    assert "historical-forecast-api.open-meteo.com" in hosts
-    assert "api.waqi.info" not in hosts
+    assert {call.url.host for call in client.calls} == {
+        "historical-forecast-api.open-meteo.com",
+        "air-quality-api.open-meteo.com",
+        "api.openweathermap.org",
+    }
     assert set(run.sources) == {"weather", "air_quality", "pollution"}
 
 
