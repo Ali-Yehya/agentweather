@@ -57,3 +57,44 @@ These are published figures, read on 1 January 2027. The ones for our own accoun
 | Hopsworks, free plan | One project, "capped capacity" | The older figures (50 GB offline storage, a limit on models) are no longer published, so we keep the plan's careful use of storage and models. The free plan has also left the main pricing page since October 2026, though the sign-up page still offers it |
 | OpenWeather, free plan | 60 calls a minute, 1,000,000 a month | Hourly weather history is not included. Pollution history is |
 | Open-Meteo | 600 calls a minute, 5,000 an hour, 10,000 a day, 300,000 a month | Long date ranges count as more than one call, which matters for the backfill on Day 4 |
+
+## Day 2, done on 1 January 2027
+
+### 8. Where each value comes from
+- **Question:** several services offer the same value. Which one do we use?
+- **Options:** the best source for each moment, or the same source for past and live data.
+- **Choice:** the same source for both. Weather, AQI and UV come from Open-Meteo. Pollutants come from Open-Meteo and OpenWeather. UV always comes from Open-Meteo's air-quality service. OpenWeather's pollution comes from its history service in live runs too.
+- **Why:** a model must see in real use what it saw in training. Past and live weather from Open-Meteo were identical for all 720 hours up to 12:00 UTC on 1 January 2027. The two Open-Meteo services that offer UV differed by 0.59 on average in daytime and by up to 2.15, and only the air-quality one has hourly history.
+- **Cost:** we depend on Open-Meteo. If it is down, AQI and UV are filled from the past, for at most 24 hours.
+
+### 9. Fill a gap by how long it has lasted so far
+- **Question:** the plan says "gaps up to 3 hours: carry the last value forward" and "gaps of 4 to 24 hours: same hour on the previous day". Is a gap's length its full length, or its length so far?
+- **Options:** look at the full gap, or judge each missing hour by how many hours came before it.
+- **Choice:** the length so far. Hours 1 to 3 carry the last value forward, hours 4 to 24 use the day before, later hours stay missing.
+- **Why:** a live run can't know how long a gap will last. Using the full length in the history would let later data change earlier rows, and live rows would differ from training rows. A test checks with random gaps that later data never changes an earlier row.
+- **Cost:** in a long gap, the first three hours are carried forward, although the day before might be closer. A run also needs 24 extra hours at the start, which are fetched and then dropped.
+
+### 10. Average the pollutants of both sources
+- **Question:** how do two pollutant sources become one value?
+- **Options:** pick one, or keep both and add their average.
+- **Choice:** keep both and add the average. If one is missing, the average is the other one's value.
+- **Why:** nothing is lost, and the models on Day 5 can show which version helps.
+- **Cost:** if the two sources differ a lot, the average jumps when one is down. We can't measure this until the OpenWeather key is set up.
+
+### 11. One careful way to call a service
+- **Question:** what may a request do?
+- **Choice:** HTTPS only, no redirects, 20 seconds without an answer at most, 5 MB at most, and three tries. Only timeouts, connection errors, "too many requests" and server errors are tried again. If a service asks us to wait more than 30 seconds, we give up.
+- **Why:** the hourly job fetches the last 72 hours every time, so a run that gives up is repaired by the next one. Waiting for long would only use up the job's time.
+- **Cost:** a service that is down for a few minutes costs that run its data.
+
+### 12. Show error text again, after removing keys
+- **Question:** decision 2 hides all error text. Is that still needed?
+- **Choice:** show the service's own message, with keys removed and at most 200 characters. For network errors, still show only the type.
+- **Why:** "unknown variable" is much easier to fix than "HTTP 400". Keys are removed from error messages, log lines, the error that stops a program, and saved test answers. Tests plant a fake key in each of them.
+- **Cost:** the removal has to be right. It looks for our own keys and for the places in an address where a key stands.
+
+### 13. Test answers: real ones where allowed
+- **Question:** the tests need answers from each service. Where do they come from?
+- **Choice:** real recorded answers for Open-Meteo. For OpenWeather, hand-written ones in the documented format until we have a key. For AQICN, always hand-written.
+- **Why:** AQICN's terms don't allow its data to be passed on, and this repo is public.
+- **Cost:** tests for OpenWeather and AQICN only prove that we read the documentation correctly.

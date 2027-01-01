@@ -1,6 +1,5 @@
 # Ideas for later
 
-- Day 2: Open-Meteo's forecast and air-quality services give different UV values for the same hour, so take UV from one of them only.
 - Day 6: log "checked, no alert" as well, because the brief says every agent decision is logged.
 - Day 9: say in the report that the 24-hour cooldown limits the brief's "retrain on drift" rule.
 - Day 3: remove repeated rows before the first write to a table. Hopsworks merges repeats only from the second write on.
