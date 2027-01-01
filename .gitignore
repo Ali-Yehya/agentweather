@@ -3,11 +3,14 @@
 .env.*
 !.env.example
 .streamlit/secrets.toml
+.hw_api_key
 *.pem
 *.key
 
 # The internship brief is not ours to publish
 docs/brief/
+# The build plan stays on the laptop
+AGENTWEATHER_PROMPT.md
 
 # Python
 .venv/
