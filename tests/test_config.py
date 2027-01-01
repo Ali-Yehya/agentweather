@@ -25,7 +25,17 @@ def test_city_file_with_a_missing_field_names_that_field(tmp_path):
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("latitude", 124.8), ("longitude", 267.0), ("timezone", "Asia/Atlantis")],
+    [
+        ("latitude", "124.8"),
+        ("latitude", ""),
+        ("latitude", '"24.86"'),
+        ("longitude", "267.0"),
+        ("longitude", ""),
+        ("timezone", "Asia/Atlantis"),
+        ("timezone", "Asia"),
+        ("timezone", ""),
+        ("timezone", '""'),
+    ],
 )
 def test_city_file_with_an_impossible_value_is_refused(tmp_path, field, value):
     fields = {

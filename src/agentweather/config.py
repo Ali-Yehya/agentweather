@@ -24,14 +24,18 @@ class City:
     timezone: str
 
     def __post_init__(self) -> None:
+        for name in ("latitude", "longitude"):
+            value = getattr(self, name)
+            if not isinstance(value, int | float):
+                raise ConfigError(f"{name} must be a number, got {value!r}")
         if not -90 <= self.latitude <= 90:
             raise ConfigError(f"latitude must be between -90 and 90, got {self.latitude}")
         if not -180 <= self.longitude <= 180:
             raise ConfigError(f"longitude must be between -180 and 180, got {self.longitude}")
         try:
             ZoneInfo(self.timezone)
-        except ZoneInfoNotFoundError:
-            raise ConfigError(f"timezone is not a known name: {self.timezone}") from None
+        except (ZoneInfoNotFoundError, ValueError, TypeError, OSError):
+            raise ConfigError(f"timezone is not a known name: {self.timezone!r}") from None
 
     @property
     def tz(self) -> ZoneInfo:
