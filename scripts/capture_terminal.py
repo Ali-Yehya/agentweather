@@ -53,7 +53,8 @@ def save_image(page: str, target: Path) -> None:
     browser = next((found for name in BROWSERS if (found := shutil.which(name))), None)
     if browser is None:
         raise SystemExit("No Chrome, Chromium or Edge was found to draw the image.")
-    height = 60 + 20 * page.count("\n")
+    text_lines = page.partition("<code")[2].count("\n")
+    height = 40 + 19 * text_lines
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         source = Path(folder) / "page.html"
         source.write_text(page, encoding="utf-8")
