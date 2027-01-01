@@ -4,6 +4,9 @@ Deadline: 11 January 2027, 11:59 PM (Asia/Karachi). A day is ticked only when it
 
 ## Week 1
 - [ ] **Day 1, Fri 1 Jan:** setup and service check
+  - Built: project skeleton, settings, CI with five required checks, secret scan, service check, first README and report.
+  - Left: the service check with real keys, on the laptop (in WSL) and on GitHub. Then write its timings, the Groq limits and the Groq models in `docs/DECISIONS.md`.
+  - Left: screenshots of the passing service check and of the Hopsworks project.
 - [ ] **Day 2, Sat 2 Jan:** fetch, fuse, impute
 - [ ] **Day 3, Sun 3 Jan:** features, Feature Store, hourly job live
 - [ ] **Day 4, Mon 4 Jan:** backfill, targets, EDA

@@ -27,7 +27,10 @@ uv run pre-commit install               secret scan and lint before each commit
 uv run pytest                           fast tests
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/check_services.py one real call to each service
+uv run python scripts/capture_terminal.py NAME.png COMMAND...   real output as a report image
 ```
+Feature Store writes need Linux. On the laptop, run them in WSL from this folder:
+`export UV_PROJECT_ENVIRONMENT=~/.venvs/agentweather && ~/.local/bin/uv run COMMAND`
 
 ## Standards
 - Network code stays apart from logic. Logic is pure functions with tests.
