@@ -153,12 +153,17 @@ def test_open_meteo_without_the_hours_we_need_is_a_failure():
 
 
 class FakeTable:
-    def __init__(self, lose_rows=0, fail_on_read=False):
+    """Like the real table, it exists on the server (has an id) only after the first insert."""
+
+    def __init__(self, lose_rows=0, fail_on_read=False, fail_on_insert=False):
         self.lose_rows, self.fail_on_read = lose_rows, fail_on_read
-        self.deleted = False
+        self.fail_on_insert = fail_on_insert
+        self.id, self.deleted = None, False
 
     def insert(self, frame, wait):
-        self.frame = frame
+        if self.fail_on_insert:
+            raise ConnectionError("storage is not reachable")
+        self.id, self.frame = 7, frame
 
     def read(self):
         if self.fail_on_read:
@@ -167,16 +172,20 @@ class FakeTable:
         return self.frame.iloc[self.lose_rows :].iloc[::-1]
 
     def delete(self):
+        if self.id is None:
+            raise AttributeError("nothing to delete")
         self.deleted = True
 
 
 class FakeModel:
-    def __init__(self, fail_on_save=False):
-        self.fail_on_save, self.deleted = fail_on_save, False
+    def __init__(self, fail_on_save=False, never_registered=False):
+        self.fail_on_save, self.never_registered = fail_on_save, never_registered
+        self.deleted = False
 
     def save(self, folder):
         if self.fail_on_save:
             raise RuntimeError("upload broke")
+        return None if self.never_registered else self
 
     def delete(self):
         self.deleted = True
@@ -235,6 +244,14 @@ def test_test_table_is_deleted_even_when_reading_breaks(delta_available):
     assert project.table.deleted
 
 
+def test_a_failed_first_write_reports_the_write_and_not_the_cleanup(delta_available):
+    project = FakeProject(table=FakeTable(fail_on_insert=True))
+
+    result = cs.run_check("Feature Store", lambda: cs.check_feature_store(project))
+
+    assert "ConnectionError" in result.detail
+
+
 def test_feature_store_check_explains_why_windows_cannot_write(monkeypatch):
     monkeypatch.setattr(cs, "CAN_WRITE_DELTA", False)
 
@@ -254,6 +271,11 @@ def test_a_model_that_was_never_saved_is_not_deleted():
 
     assert not cs.run_check("Registry", lambda: cs.check_registry(project)).ok
     assert not project.model.deleted
+
+
+def test_a_model_that_never_shows_up_in_the_registry_is_a_failure():
+    with pytest.raises(cs.CheckFailed, match="did not appear"):
+        cs.check_registry(FakeProject(model=FakeModel(never_registered=True)))
 
 
 def test_project_link_printed_by_the_client_is_hidden(capsys):

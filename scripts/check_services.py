@@ -145,9 +145,11 @@ def check_registry(project) -> str:
         Path(folder, "model.txt").write_text("a tiny test model", encoding="utf-8")
         model = registry.python.create_model(name=TEST_NAME, description="Deleted after the check")
         start = time.perf_counter()
-        model.save(folder)
+        saved = model.save(folder)
         seconds = time.perf_counter() - start
-    model.delete()
+    if saved is None:
+        raise CheckFailed("the model was uploaded but did not appear in the registry")
+    saved.delete()
     return f"saved a test model in {seconds:.1f} s, then deleted it"
 
 
@@ -171,6 +173,7 @@ def check_feature_store(project) -> str:
         event_time="event_time",
         online_enabled=False,
         time_travel_format="DELTA",
+        stream=False,  # write directly, without Kafka or a Spark job
         statistics_config=False,
     )
     try:
@@ -180,7 +183,8 @@ def check_feature_store(project) -> str:
         stored = table.read().sort_values("id")
         finished = time.perf_counter()
     finally:
-        table.delete()
+        if table.id is not None:  # the table exists only after the first successful write
+            table.delete()
     if stored["id"].tolist() != rows["id"].tolist() or (
         stored["value"].tolist() != rows["value"].tolist()
     ):
