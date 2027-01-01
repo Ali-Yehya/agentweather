@@ -1,0 +1,27 @@
+title = "AgentWeather secret scan"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "agentweather-groq"
+description = "Groq API key"
+regex = '''\bgsk_[A-Za-z0-9]{40,60}\b'''
+keywords = ["gsk_"]
+
+[[rules]]
+id = "agentweather-hopsworks"
+description = "Hopsworks API key"
+regex = '''\b[A-Za-z0-9]{16}\.[A-Za-z0-9]{64}\b'''
+
+[[rules]]
+id = "agentweather-openweather"
+description = "OpenWeather key, in a setting or in a request URL"
+regex = '''(?i)(?:openweather|owm|appid)[\w.-]{0,30}["']?\s{0,3}[:=]\s{0,3}["']?([0-9a-f]{32})\b'''
+keywords = ["openweather", "owm", "appid"]
+
+[[rules]]
+id = "agentweather-aqicn"
+description = "AQICN token, in a setting or in a request URL"
+regex = '''(?i)(?:aqicn|waqi|token)[\w.-]{0,30}["']?\s{0,3}[:=]\s{0,3}["']?([0-9a-f]{40})\b'''
+keywords = ["aqicn", "waqi", "token"]
