@@ -74,9 +74,7 @@ def fetch_current(client: httpx.Client, city: City, key: str) -> pd.DataFrame:
             "pressure_hpa": [main.get("pressure")],
             "cloud_cover_pct": [answer.get("clouds", {}).get("all")],
         }
-        table = to_table(source, [answer["dt"]], columns, unit="s")
+        time = answer["dt"]
     except (KeyError, TypeError, AttributeError):
         raise SourceError(source, "the answer does not have the expected parts") from None
-    # Rounding down keeps a reading from 10:40 out of 11:00, which has not happened yet.
-    table["event_time"] = table["event_time"].dt.floor("h")
-    return table
+    return to_table(source, [time], columns, unit="s")

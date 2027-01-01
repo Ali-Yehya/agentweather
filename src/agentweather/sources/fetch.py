@@ -76,11 +76,13 @@ def to_table(source: str, times: list, columns: dict[str, list], unit: str | Non
     """Build a table with UTC times and number columns, or raise SourceError.
 
     Times are ISO texts, or seconds since 1970 when unit is "s". None becomes a missing value.
+    A time is rounded down to the hour it was measured in. Rounding up could put a reading from
+    10:40 in the hour 11:00, which has not happened yet.
     """
     try:
         table = pd.DataFrame(columns, dtype=object).apply(pd.to_numeric).astype(float)
         times = pd.to_datetime(times, utc=True, unit=unit, format=None if unit else "ISO8601")
-        table.insert(0, "event_time", times)
+        table.insert(0, "event_time", times.floor("h"))
     except (ValueError, TypeError, OverflowError) as error:
         raise SourceError(source, f"unusable values ({type(error).__name__})") from None
     if table.empty or table["event_time"].isna().any():

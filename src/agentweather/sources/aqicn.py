@@ -29,6 +29,4 @@ def fetch_reading(client: httpx.Client, token: str) -> pd.DataFrame:
         raise SourceError(SOURCE, "the station has no AQI value")
     if time.tzinfo is None:
         raise SourceError(SOURCE, "the time has no timezone")
-    table = to_table(SOURCE, [time.isoformat()], {"sensor_aqi": [aqi]})
-    table["event_time"] = table["event_time"].dt.floor("h")
-    return table
+    return to_table(SOURCE, [time.isoformat()], {"sensor_aqi": [aqi]})
