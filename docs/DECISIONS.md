@@ -54,6 +54,6 @@ These are published figures, read on 1 January 2027. The ones for our own accoun
 | Service | Published limit | Note |
 |---|---|---|
 | Groq, free plan | 10 requests a minute, 100 a day, 8,000 tokens a minute and 200,000 a day, for each of `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` | Older guides say 1,000 a day. The Qwen model is a preview and can be withdrawn at short notice |
-| Hopsworks, free plan | One project, "capped capacity" | The older figures (50 GB offline storage, a limit on models) are no longer published, so we keep the plan's careful use of storage and models |
+| Hopsworks, free plan | One project, "capped capacity" | The older figures (50 GB offline storage, a limit on models) are no longer published, so we keep the plan's careful use of storage and models. The free plan has also left the main pricing page since October 2026, though the sign-up page still offers it |
 | OpenWeather, free plan | 60 calls a minute, 1,000,000 a month | Hourly weather history is not included. Pollution history is |
 | Open-Meteo | 600 calls a minute, 5,000 an hour, 10,000 a day, 300,000 a month | Long date ranges count as more than one call, which matters for the backfill on Day 4 |
