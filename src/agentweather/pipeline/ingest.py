@@ -15,7 +15,7 @@ import pandas as pd
 from agentweather.config import City, ConfigError, load_city, load_env_file, require_settings
 from agentweather.guardrails.data_checks import set_aside_impossible
 from agentweather.guardrails.redact import hide_keys_in_logs
-from agentweather.pipeline.fuse import fuse
+from agentweather.pipeline.fuse import WEATHER_COLUMNS, fuse
 from agentweather.pipeline.impute import LOOKBACK_HOURS, METRICS, impute
 from agentweather.sources import aqicn, openmeteo, openweather
 from agentweather.sources.fetch import SourceError
@@ -37,7 +37,10 @@ class Run:
 def run(
     client: httpx.Client, city: City, start: pd.Timestamp, end: pd.Timestamp, past: bool = False
 ) -> Run:
-    """Build the hours from start to end. Use past=True for the backfill."""
+    """Build the hours from start to end, both included. Use past=True for the backfill."""
+    start, end = (time.tz_convert("UTC").floor("h") for time in (start, end))
+    if end > pd.Timestamp.now(tz="UTC"):
+        raise ValueError("end is in the future, where the sources only have forecasts")
     # Filling a gap can need the day before, so fetch that too and drop it at the end.
     first = start - pd.Timedelta(hours=LOOKBACK_HOURS)
 
@@ -101,10 +104,7 @@ def describe(result: Run, city: City) -> str:
             "Wind km/h": hours["wind_speed_kmh"],
             "Wind °": hours["wind_direction_deg"],
             "PM2.5": hours["pm2_5_ugm3"],
-            "Filled": [
-                ", ".join(metric for metric in METRICS if row[f"{metric}_was_imputed"]) or "-"
-                for _, row in hours.iterrows()
-            ],
+            "Filled": [_filled(row) for _, row in hours.iterrows()],
         }
     )
     lines = [shown.to_string(index=False, na_rep="missing"), ""]
@@ -115,6 +115,13 @@ def describe(result: Run, city: City) -> str:
             lines.append(f"{name}: {len(table)} hour{'' if len(table) == 1 else 's'}")
     lines.append(f"impossible values set aside: {len(result.rejected)}")
     return "\n".join(lines)
+
+
+def _filled(row: pd.Series) -> str:
+    current = [name for name in WEATHER_COLUMNS if row[f"{name}_from_openweather"]]
+    past = [name for name in METRICS if row[f"{name}_was_imputed"]]
+    parts = [("OpenWeather", current), ("past", past)]
+    return "; ".join(f"{origin}: {', '.join(names)}" for origin, names in parts if names) or "-"
 
 
 def main() -> None:

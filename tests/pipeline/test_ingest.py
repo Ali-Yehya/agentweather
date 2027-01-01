@@ -1,5 +1,9 @@
 """One run: fetch every source, carry on when one is down, and build complete hours."""
 
+import logging
+import re
+import sys
+
 import httpx
 import pandas as pd
 import pytest
@@ -24,7 +28,7 @@ def no_waiting(monkeypatch):
 @pytest.fixture
 def keys(monkeypatch):
     monkeypatch.setenv("OPENWEATHER_API_KEY", KEY)
-    monkeypatch.setenv("AQICN_TOKEN", KEY)
+    monkeypatch.setenv("AQICN_TOKEN", "not-a-real-token")
 
 
 def all_services(**replaced):
@@ -83,7 +87,55 @@ def test_earlier_hours_are_fetched_so_that_the_first_hour_can_be_filled(keys):
 
     assert hours["temperature_c"].iloc[0] == 24.1  # the value from 07:00
     assert hours["temperature_c_was_imputed"].tolist() == [True, False, False]
-    assert client.calls[0].url.params["start_hour"] == "2026-12-31T08:00"
+    day_before = pd.Timestamp("2026-12-31T08:00Z")
+    weather_call, air_call, pollution_call = (call.url.params for call in client.calls[:3])
+    assert weather_call["start_hour"] == air_call["start_hour"] == "2026-12-31T08:00"
+    assert pollution_call["start"] == str(int(day_before.timestamp()))
+
+
+def test_each_service_gets_its_own_key(keys):
+    client = all_services()
+
+    ingest.run(client, CITY, START, END)
+
+    sent = {
+        (call.url.host, call.url.params.get("appid"), call.url.params.get("token"))
+        for call in client.calls
+        if "open-meteo" not in call.url.host
+    }
+    assert sent == {
+        ("api.openweathermap.org", KEY, None),
+        ("api.waqi.info", None, "not-a-real-token"),
+    }
+
+
+def test_a_live_gap_is_filled_from_the_current_weather(keys):
+    weather = saved("openmeteo_weather")
+    weather["hourly"]["temperature_2m"][5] = None
+
+    run = ingest.run(all_services(weather=weather), CITY, START, END)
+
+    assert run.hours["temperature_c"].iloc[2] == 25.33
+    assert run.hours["temperature_c_from_openweather"].tolist() == [False, False, True]
+    assert not run.hours["temperature_c_was_imputed"].any()
+    assert "OpenWeather: temperature_c" in ingest.describe(run, CITY)
+
+
+def test_future_hours_are_refused_because_they_would_be_forecasts(keys):
+    now = pd.Timestamp.now(tz="UTC")
+
+    with pytest.raises(ValueError, match="future"):
+        ingest.run(all_services(), CITY, START, now + pd.Timedelta(hours=2), past=True)
+
+
+def test_a_range_in_city_time_and_off_the_hour_gives_the_same_hours(keys):
+    start = START.tz_convert("Asia/Karachi") + pd.Timedelta(minutes=25)
+    end = END.tz_convert("Asia/Karachi") + pd.Timedelta(minutes=25)
+
+    expected = ingest.run(all_services(), CITY, START, END).hours
+    got = ingest.run(all_services(), CITY, start, end).hours
+
+    pd.testing.assert_frame_equal(got, expected)
 
 
 @pytest.mark.parametrize("down", ["weather", "air_quality", "pollution", "current", "sensor"])
@@ -153,3 +205,26 @@ def test_the_printed_table_shows_city_time_filled_values_and_sources_but_no_sens
 def test_a_client_that_breaks_in_an_unknown_way_is_not_hidden(keys):
     with pytest.raises(ZeroDivisionError):
         ingest.run(all_services(weather=ZeroDivisionError()), CITY, START, END)
+
+
+def test_the_command_prints_72_hours_and_hides_keys(keys, monkeypatch, capsys):
+    factory, hook = logging.getLogRecordFactory(), sys.excepthook
+    client = all_services(pollution=httpx.ConnectError("down"))
+    loaded = []
+    monkeypatch.setattr(ingest.httpx, "Client", lambda: client)
+    monkeypatch.setattr(ingest, "load_env_file", lambda: loaded.append(True))
+    monkeypatch.setattr(ingest, "live_window", lambda now: (END - pd.Timedelta(hours=71), END))
+    try:
+        ingest.main()
+        record = logging.getLogger("x").makeRecord("x", 20, "f", 1, f"?appid={KEY}", (), None)
+    finally:
+        logging.setLogRecordFactory(factory)
+        sys.excepthook = hook
+
+    printed = capsys.readouterr().out
+    rows = [line for line in printed.splitlines() if re.search(r"\d\d:00 ", line)]
+    assert len(rows) == 72
+    assert "pollution: down" in printed
+    assert loaded == [True]
+    assert "historical" not in client.calls[0].url.host
+    assert KEY not in record.getMessage()
