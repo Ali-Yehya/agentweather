@@ -31,8 +31,8 @@ uv run python scripts/check_services.py one real call to each service
 uv run python -m agentweather.pipeline.ingest   last 72 fused hours, stores nothing
 uv run python scripts/capture_terminal.py NAME.png COMMAND...   real output as a report image
 ```
-Feature Store writes need Linux. On the laptop, run them in WSL from this folder:
-`export UV_PROJECT_ENVIRONMENT=~/.venvs/agentweather && ~/.local/bin/uv run COMMAND`
+Features and models live in PostgreSQL on Neon, not in Hopsworks (decision 15). Tests start their own
+PostgreSQL with the `postgres` fixture.
 
 ## Standards
 - Network code stays apart from logic. Logic is pure functions with tests.

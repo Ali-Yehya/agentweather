@@ -11,7 +11,7 @@ AgentWeather forecasts air quality (AQI), temperature, rain, humidity, UV and wi
 ## How it is designed to work
 
 1. Every hour, a job fetches weather and pollution data and joins it into one row per hour.
-2. Gaps are filled by fixed rules, features are computed, and everything is stored in Hopsworks.
+2. Gaps are filled by fixed rules, features are computed, and everything is stored in a PostgreSQL database on Neon.
 3. Every day, models from three families are trained. A new one is used only if it scores better.
 4. Every hour, the Forecast Agent predicts the next 24 hours and logs every forecast.
 5. The Alert and Weather Report agents put the results into words. Fixed rules decide, the LLM only writes.
@@ -20,7 +20,7 @@ AgentWeather forecasts air quality (AQI), temperature, rain, humidity, UV and wi
 ```mermaid
 flowchart LR
     A[Weather and pollution APIs] --> B[Hourly features]
-    B --> C[(Hopsworks: Feature Store and Model Registry)]
+    B --> C[(PostgreSQL: Feature Store and Model Registry)]
     C <--> D[Daily training]
     C <--> E[Forecast Agent]
     E --> F[Alert Agent] --> G[Weather Report Agent]
@@ -31,11 +31,11 @@ flowchart LR
 
 ## Tools
 
-Python 3.12, scikit-learn, PyTorch, Hopsworks, LangGraph, Groq, GitHub Actions and Streamlit. Data comes from [Open-Meteo](https://open-meteo.com/), [OpenWeather](https://openweathermap.org/) and [AQICN](https://aqicn.org/).
+Python 3.12, scikit-learn, PyTorch, PostgreSQL on [Neon](https://neon.com/), LangGraph, Groq, GitHub Actions and Streamlit. Data comes from [Open-Meteo](https://open-meteo.com/), [OpenWeather](https://openweathermap.org/) and [AQICN](https://aqicn.org/).
 
 ## Set up
 
-You need [uv](https://docs.astral.sh/uv/) and free keys for OpenWeather, AQICN, Groq and Hopsworks.
+You need [uv](https://docs.astral.sh/uv/) and free accounts at OpenWeather, AQICN, Groq and Neon. The brief names Hopsworks, and [decision 15](docs/DECISIONS.md) explains why we use Neon.
 
 ```
 git clone https://github.com/Ali-Yehya/agentweather.git

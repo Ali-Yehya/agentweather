@@ -85,3 +85,16 @@ Only things that really happened, written when they happened.
 - **What we ruled out:** a real change in the air, because Open-Meteo's values for the same pollutants did not fall.
 - **Fix:** the -9999 values were already caught by the check for impossible values, and a test now proves it. The step itself has no fix in the code that fetches data. So OpenWeather's pollutants are stored but kept out of the models. See decision 14.
 - **How we know it is fixed:** tests check that OpenWeather's pollutants never reach the main columns and never fill a gap.
+
+### 12. Hopsworks asked for a payment card
+- **What we saw:** after signing up, every page led to "Complete Your Setup: Add a payment method to access your Hopsworks cluster". The Free plan on its home page says "No credit card".
+- **Cause:** a rule on their side. The public code of the sign-up page has a message for some accounts: "This signup needs a payment method on file before using the free tier". We don't know why ours is one of them.
+- **What we tried:** choosing the Free plan again, which led back to the same page. The page offers a manual review, without saying how long it takes. Its "spending cap" only sends warnings and does not stop charges, so adding a card was not a safe way around.
+- **Fix:** replaced Hopsworks. See decision 15.
+- **How we know it is fixed:** partly. The new service check passes against a local PostgreSQL. The real account still has to confirm it.
+
+### 13. The secret scan did not know database addresses
+- **What we saw:** before creating a database account, we scanned 280 files with random made-up passwords: two kinds of password, seven ways of writing them, 20 of each. In the four ways that show a full database address, the scan caught none.
+- **Cause:** our rules covered the four key types of Day 1. A database address is a new kind of secret, because the password is in the middle of it.
+- **Fix:** two new rules for the scan. The key removal for logs now hides the login in any address, and our own password even when it stands alone.
+- **How we know it is fixed:** the scan now catches every made-up Neon password, and every full address. A password of another provider, alone in a sentence, still can't be recognised.

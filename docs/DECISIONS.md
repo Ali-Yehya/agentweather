@@ -10,6 +10,7 @@ One entry per choice, written on the day it was made.
 - **Choice:** add four rules in `.gitleaks.toml`.
 - **Why:** we scanned eight random fake keys, two per service. The default rules caught five. They missed a bare Groq key, a bare Hopsworks key, and an OpenWeather key inside a web address, which is the most likely way for that key to leak. With our rules all eight are caught. A review then tried more formats: the OpenWeather and AQICN rules missed keys in notebooks, in commands and sometimes in nested settings. We widened both. In a test with 1,280 random fake keys (four key types, eight formats, 40 each), the first version caught every key in 20 of the 32 combinations and the final version in all 32, with no false alarms in our own history.
 - **Cost:** a small file to maintain. A provider that changes its key format would need a new rule.
+- **Changed on 2 January 2027:** the Hopsworks rule made way for two rules for the database: Neon passwords, and database addresses with a password in them. See issue 13.
 
 ### 2. Print the type of an error, never its text
 - **Question:** how do we report a failed request without leaking a key?
@@ -25,6 +26,7 @@ One entry per choice, written on the day it was made.
 - **Why:** the hosted cluster reports version 5.2.5, and the client expects the same major and minor version. The package that writes Delta directly, `hops-deltalake`, has builds for Linux and Apple Silicon only. Without it the client falls back to a route that starts a Spark job, which is slow.
 - **Cost:** two Python environments on the laptop. The scheduled jobs are not affected, because GitHub runners are Linux.
 - **Still open:** direct Delta writes from outside need Hopsworks to expose its storage servers to the internet. We could not confirm that without an account. The service check tests it. If it fails, the alternative is the Kafka and Spark route.
+- **Replaced on 2 January 2027** by decision 15. We no longer use Hopsworks.
 
 ### 4. Use the University of Karachi station as the AQICN check, and keep its data out of the repo
 - **Question:** which live station, and what are we allowed to do with its readings?
@@ -40,6 +42,7 @@ One entry per choice, written on the day it was made.
 - **Choice:** override it in `pyproject.toml`, so that `fsspec` 2026.6.0 or later is installed.
 - **Why:** the flaw lets a crafted file run code. We never open that kind of file, but a fix is better than an exception. The Hopsworks client uses `fsspec` in one place, which runs only inside its own cluster.
 - **Cost:** a combination that Hopsworks has not tested. The override should go when Hopsworks raises its limit.
+- **Replaced on 2 January 2027** by decision 15. The override is gone together with Hopsworks.
 
 ### 6. Turn on the certificate check in the Hopsworks client
 - **Question:** is the client's default connection safe for our key?
@@ -47,14 +50,15 @@ One entry per choice, written on the day it was made.
 - **Choice:** turn it on.
 - **Why:** the default is off, and the client then accepts any certificate. In a test with a fake key, it sent the key to a server with a made-up name. With the check on, it refused to connect.
 - **Cost:** none found. The real server has a normal public certificate.
+- **Replaced on 2 January 2027** by decision 15. The database connection checks the certificate too.
 
 ### 7. Limits we plan around
-These are published figures, read on 1 January 2027. The ones for our own accounts are added when the service check runs with real keys.
+These are published figures, read on 1 January 2027. On 2 January 2027 our own Groq account reported the same 100 requests a day and 8,000 tokens a minute.
 
 | Service | Published limit | Note |
 |---|---|---|
 | Groq, free plan | 10 requests a minute, 100 a day, 8,000 tokens a minute and 200,000 a day, for each of `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` | Older guides say 1,000 a day. The Qwen model is a preview and can be withdrawn at short notice |
-| Hopsworks, free plan | One project, "capped capacity" | The older figures (50 GB offline storage, a limit on models) are no longer published, so we keep the plan's careful use of storage and models. The free plan has also left the main pricing page since October 2026, though the sign-up page still offers it |
+| Neon, free plan | 1 GB of storage, and 100 compute hours and 5 GB of downloads a month | Read on 2 January 2027. Using up the compute or the downloads stops the database until the next month. No data is deleted. It sleeps after 5 idle minutes and wakes by itself |
 | OpenWeather, free plan | 60 calls a minute, 1,000,000 a month | Hourly weather history is not included. Pollution history is |
 | Open-Meteo | 600 calls a minute, 5,000 an hour, 10,000 a day, 300,000 a month | Long date ranges count as more than one call, which matters for the backfill on Day 4 |
 
@@ -109,3 +113,30 @@ These are published figures, read on 1 January 2027. The ones for our own accoun
 - **Why:** with the average, the models would learn a change that never happened in the air. Training only on data since April 2025 would throw away more than half of the history. Correcting the older values needs a fixed relation between the two sources, and their correlation is only 0.34 to 0.52.
 - **What OpenWeather is still for:** its current weather fills gaps in live data, and its pollutants are there for comparison.
 - **Cost:** pollution has one source. If Open-Meteo is down, there is no second one to fall back on.
+
+### 15. PostgreSQL on Neon in place of Hopsworks
+- **Question:** the brief names "Feature Store (Hopsworks free tier)", but Hopsworks asks our account for a payment card (issue 12). Where do the features and the models live instead? The project owner agreed to any alternative, as long as it is documented.
+- **What it has to do:** need no card, take hourly writes from GitHub without making duplicates, join features and targets by time, keep AQICN's readings private, and keep models with their versions, scores and a marker for the best one.
+- **Options:**
+
+  | Option | What we found |
+  |---|---|
+  | **PostgreSQL on Neon, for both** | No card and no end date, according to its price page. Passed every local test. One new account |
+  | The same tables, with MLflow as the registry | Works in local tests, but adds 72 tables and dozens of packages. It loaded a swapped model file without complaint |
+  | The same tables, with Feast on top | Feast can't write to PostgreSQL, so we would write that part anyway. Its join took about 100 seconds where plain SQL took under 2 |
+  | Hopsable, a card-free way into Hopsworks by the same company | Real Hopsworks, but nothing public says that our code can reach it from outside. It has no read-only key for one account |
+  | Supabase | Also PostgreSQL. No clear statement about a card, and it pauses after a week without use. This is our spare |
+  | Files in a private GitHub repo | No new account, but no keys and no safe updates, so hardly a feature store |
+  | Databricks, BigQuery, MotherDuck, DagsHub | The feature store works only inside Databricks. BigQuery's free tables expire after 60 days. MotherDuck's free plan has no read-only key. DagsHub takes no new users |
+
+- **Choice:** plain PostgreSQL tables on Neon. The feature store is a set of tables keyed by city and hour. The model registry is one table with each model's version, scores, file and SHA-256. Both are small and our own, and we say so: this is not a feature store product.
+- **Why:** it does what we need with the fewest parts. In local tests, 40,000 rows of 60 columns were stored in about 2 seconds, and writing the same 72 hours twice left no duplicates. The join showed no value from the future, and a read-only login was refused the sensor table. It also works from Windows, which the fast Hopsworks route did not.
+- **Cost:** the brief's product is missing, so the report has to explain why. We write and test a few functions that Hopsworks would have given us. The monthly limits are real: loading every model from the database each hour would use more than the 5 GB of downloads.
+- **Still open:** everything above was tested on local PostgreSQL servers and not on Neon. The service check tests the real one as soon as the account exists. If Neon asks for a card after all, the same code works with another PostgreSQL provider.
+
+### 16. Test the database code against a real PostgreSQL
+- **Question:** tests may not call live services. What stands in for the database?
+- **Options:** a made-up stand-in in Python, a PostgreSQL service on GitHub only, or a real PostgreSQL that the tests start themselves.
+- **Choice:** the tests start a real PostgreSQL with the `pixeltable-pgserver` package, and delete it afterwards.
+- **Why:** a stand-in only repeats what we believe, and that has hidden a mistake before (issue 6). The package works on Windows and Linux without an installation.
+- **Cost:** the first database test takes a few seconds longer. The test server is version 16, which is older than Neon's.

@@ -5,11 +5,12 @@ Deadline: 11 January 2027, 11:59 PM (Asia/Karachi). A day is ticked only when it
 ## Week 1
 - [ ] **Day 1, Fri 1 Jan:** setup and service check
   - Built: project skeleton, settings, CI with five required checks, secret scan, service check, first README and report.
-  - Left: the service check with real keys, on the laptop (in WSL) and on GitHub. Then write its timings, the Groq limits and the Groq models in `docs/DECISIONS.md`.
-  - Left: screenshots of the passing service check and of the Hopsworks project.
+  - Changed on 2 Jan: Hopsworks asked for a payment card, so PostgreSQL on Neon takes its place (decision 15). Open-Meteo, OpenWeather, AQICN and Groq pass the service check with real keys.
+  - Left: create the Neon account, then run the whole service check on the laptop and on GitHub, and write its timings in `docs/DECISIONS.md`.
+  - Left: screenshots of the passing service check and of the Neon project.
 - [x] **Day 2, Sat 2 Jan:** fetch, fuse, impute (done on 1 Jan, one day early)
   - Built: clients for Open-Meteo, OpenWeather and AQICN, checks for impossible values, joining into one row per hour, filling gaps, and one command that prints the last 72 hours.
-  - Built: key removal for logs, errors and saved answers. 294 tests in total.
+  - Built: key removal for logs, errors and saved answers. 295 tests in total.
   - Done on 2 Jan with real keys: OpenWeather and AQICN answer as expected, the tests use OpenWeather's real answers, and its pollutants were compared with Open-Meteo's. They change their meaning in April 2025 (issue 11).
   - Decided on 2 Jan: only Open-Meteo's pollutants go into the models (decision 14).
 - [ ] **Day 3, Sun 3 Jan:** features, Feature Store, hourly job live

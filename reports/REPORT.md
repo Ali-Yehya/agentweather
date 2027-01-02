@@ -19,7 +19,7 @@ The city is Karachi, Pakistan (24.8607 N, 67.0011 E). It is a useful test for th
 | Open-Meteo | Weather and air-quality data, past and live | No key, and the same variables for past and live data |
 | OpenWeather | Pollutant concentrations, and filling gaps in live weather | Required by the internship, with pollution history from November 2020 |
 | AQICN | A check against a real sensor in Karachi | Required by the internship. It has no history, so it can't train a model |
-| Hopsworks | Feature Store and Model Registry | Required by the brief, with a free plan |
+| PostgreSQL on Neon | Feature store and model registry | Free without a card. It replaces Hopsworks, which the brief names but which asked us for a payment card. See section 12 |
 | scikit-learn, PyTorch, SARIMAX or Prophet | Models from three families | The brief asks for classical, deep learning and statistical models |
 | LangGraph | The four agents | Required by the brief. One graph with one shared state |
 | Groq | Wording of alerts and reports | A free API with open models |
@@ -102,14 +102,16 @@ Tests run on every pull request and never call a live API. Anything that could s
 
 *The test run on 1 January 2027. Coverage counts the package in `src/`, which holds only the settings code so far.*
 
-**Day 2** brought the total to 294 tests. The new ones cover five things:
+**Day 2** brought the total to 295 tests. The new ones cover five things:
 - Each service with a normal, empty and malformed answer, a timeout, and "too many requests". Open-Meteo's and OpenWeather's answers are real recordings. AQICN's are written by hand.
 - Every column holds the right variable, in the right unit, for the right hour and the right city.
 - Joining: missing hours, repeated hours, each source being down, and random mixes of gaps and repeats, which must always give one sorted row per hour.
 - Filling gaps: each rule, and that later data never changes an earlier row. A live window must give the same values as the full history.
 - Keys: a fake key is planted in addresses, error messages, log lines, crashes and saved answers, and must not come out.
 
-![Terminal output: 294 tests passed](screenshots/day-02-tests.png)
+When PostgreSQL replaced Hopsworks, the Day 1 tests of the Hopsworks client went with its code. The new ones run against a real PostgreSQL that the tests start and delete themselves, because a made-up stand-in had hidden a mistake on Day 1.
+
+![Terminal output: 295 tests passed](screenshots/day-02-tests.png)
 
 *The full test run with coverage, 2 January 2027.*
 
@@ -123,10 +125,6 @@ A test that has never failed proves little. For the checks that matter most, the
 | 1 | Turned the HTTP library's request log back on, which prints web addresses with keys | `test_a_successful_request_never_logs_the_key` |
 | 1 | Printed the full text of a network error | `test_a_failed_request_never_prints_the_key` |
 | 1 | Printed the full text of an unexpected error | `test_an_unexpected_error_shows_its_type_but_not_its_text` |
-| 1 | Let the Hopsworks client print its link, which contains the project number | `test_project_link_printed_by_the_client_is_hidden` |
-| 1 | Left the test table behind | `test_test_table_is_deleted_even_when_reading_breaks` and two others |
-| 1 | Deleted a model that was never saved | `test_a_model_that_was_never_saved_is_not_deleted` |
-| 1 | Turned off the check of the Hopsworks server's certificate | `test_hopsworks_login_checks_the_server_certificate` |
 | 1 | Checked only a command's output for keys, and not the command itself | `test_nothing_is_printed_or_saved_when_a_key_would_show` |
 | 2 | Filled gaps with the next value, which a live run can't know | `test_gaps_up_to_3_hours_carry_the_last_value_forward` and others |
 | 2 | Joined the sources by position instead of by hour | `test_a_missing_hour_is_a_row_with_missing_values` and two others |
@@ -136,8 +134,12 @@ A test that has never failed proves little. For the checks that matter most, the
 | 2 | Read humidity from the cloud cover values, which have the same unit | `test_every_weather_column_holds_its_own_variable` |
 | 2 | Cut an error message short before removing keys, which can leave half a key | `test_a_key_is_hidden_even_where_a_long_message_is_cut` |
 | 2 | Left out the key removal in the command | `test_the_command_prints_72_hours_and_hides_keys` |
+| 2 | Turned off the check of the database server's certificate | `test_the_connection_checks_the_server_certificate` |
+| 2 | Kept the first value when an hour is written twice | `test_feature_store_check_writes_twice_and_leaves_nothing_behind` |
+| 2 | Loaded a model file without comparing its fingerprint | `test_registry_check_notices_a_file_that_changed` |
+| 2 | Hid the database address, but not its password alone | `test_the_database_address_and_its_password_alone_are_hidden` |
 
-On Day 2 we made 35 such breaks, and this table shows the most important ones. At first, some of them went unnoticed, such as the swapped latitude and longitude. We added the missing tests, and now all 35 are noticed.
+On Day 2 we made 35 such breaks in the data code and nine in the database and key removal code. This table shows the most important ones. At first, some of them went unnoticed, such as the swapped latitude and longitude. We added the missing tests, and now all of them are noticed.
 
 ## 11. Security and guardrails
 
@@ -151,14 +153,14 @@ The repo, its workflow logs and the dashboard are public, so the rule is to assu
 | A data service sends something harmful or never finishes | HTTPS only, no redirects, 20 seconds of silence at most, 60 seconds and 5 MB for a whole answer, and no compressed answers, which can hide their size |
 | A data service sends wrong values | Units, times and number types are checked before use, and impossible values are treated as missing, logged and counted |
 | AQICN readings are published by accident | The command shows only that a reading arrived, and error messages never include data |
-| A key is sent to a fake server | Every connection is encrypted and checks the server's certificate. The Hopsworks client does not check it by default, so we turn that on |
+| A key is sent to a fake server | Every connection is encrypted and checks the server's certificate. Neon's own database address only asks for encryption, so we add the certificate check |
 | A key ends up in a screenshot | The image tool compares the command and its output with our keys before it prints or saves anything |
 | A library has a known vulnerability | `pip-audit` checks the locked versions in CI, and Dependabot opens an update |
 | Our own code or workflows have a weakness | CodeQL and the `ruff` security rules |
 | A GitHub Action is changed by an attacker | Every action is pinned to an exact commit |
 | A workflow is misused | Workflows can only read the code unless a job needs more, and pull requests from forks get no secrets |
 
-**The default secret scan was not enough.** We tested `gitleaks` with eight random fake keys: each of our four key types, once in a settings file and once in the kind of text it would leak through. The default rules caught five. They missed a bare Groq key, a bare Hopsworks key, and an OpenWeather key inside a web address. We added four rules of our own. A review then found that these still missed keys in notebooks and in commands, so we widened two of them. In a second test with 1,280 random fake keys, in eight formats for each of the four key types, the final rules caught every one.
+**The default secret scan was not enough.** We tested `gitleaks` with eight random fake keys: each of our four key types, once in a settings file and once in the kind of text it would leak through. The default rules caught five. They missed a bare Groq key, a bare Hopsworks key, and an OpenWeather key inside a web address. We added four rules of our own. A review then found that these still missed keys in notebooks and in commands, so we widened two of them. In a second test with 1,280 random fake keys, in eight formats for each of the four key types, the final rules caught every one. When Neon replaced Hopsworks, we repeated this for database addresses. The rules caught none of 160 made-up ones, so we added two more, and now they catch all of them.
 
 ![Terminal output: a commit is refused because it contains a key](screenshots/day-01-secret-scan-blocks-fake-key.png)
 
@@ -177,18 +179,25 @@ Each decision is logged with its options and costs in [docs/DECISIONS.md](../doc
 | Day | Decision | Main reason |
 |---|---|---|
 | 1 | Add four rules of our own to the secret scan | The default rules missed three of eight fake keys |
-| 1 | Turn on the certificate check in the Hopsworks client | It is off by default, which would send our key to any server that answers |
 | 1 | Print the type of an error, never its text | Error text can contain a key |
-| 1 | Use Hopsworks client 5.2.5, and write Delta tables from Linux | It matches the server, and the fast Delta package has no Windows build |
 | 1 | Use the University of Karachi station as the AQICN check, and keep its data out of the repo | It was reporting on 1 January 2027, and AQICN's terms don't allow its data to be passed on |
-| 1 | Override the Hopsworks limit on `fsspec` | The version it allows has a known vulnerability |
 | 2 | Take each value from the same source for past and live data | A model must see in real use what it saw in training |
 | 2 | Fill a gap by how long it has lasted so far | A live run can't know how long a gap will last |
 | 2 | Use only Open-Meteo's pollutants in the models, and store OpenWeather's next to them | OpenWeather's values change their meaning in April 2025. This replaces our first choice, the average of both |
 | 2 | Give up on a service quickly | The next hourly run fetches the same hours again |
 | 2 | Write AQICN test answers by hand | Its terms don't allow its data to be passed on |
+| 2 | Use PostgreSQL on Neon in place of Hopsworks | Hopsworks asked for a payment card. PostgreSQL covers both parts with one free account |
+| 2 | Test the database code against a real PostgreSQL | A stand-in only repeats what we believe |
 
-**Delta tables from Linux.** Hopsworks can store a table in several formats. With Delta, the client writes straight to storage. With the others, it sends the rows to a queue and starts a Spark job to store them, which is too slow for an hourly job with little data. The package that writes Delta works on Linux but not on Windows, and development happens on a Windows laptop. We kept Delta, because the scheduled jobs run on Linux anyway, and use the Linux system built into Windows (WSL) for local writes. One thing is still unproven: the package installs and loads on Linux, but we have not made a real write yet. It works only if Hopsworks accepts direct connections to its storage from outside. If it doesn't, we use the slower queue and Spark route.
+**PostgreSQL in place of Hopsworks.** The brief asks for the Hopsworks Feature Store on its free plan. Hopsworks asked our account for a payment card, although its home page says that the free plan needs none. With the project owner's agreement we compared the alternatives, tried the most promising ones on our own computer, and chose a PostgreSQL database hosted for free by Neon. It holds both parts:
+- **The feature store** is a set of tables with one row per city and hour. Writing an hour again replaces its row, so a repeated run makes no duplicates. Training and live forecasts read the same tables.
+- **The model registry** is one table with each model's version, scores, file and SHA-256 fingerprint, and a marker for the best version.
+
+This is a small store of our own and not a feature store product. We also tried Feast, a well-known one. It can't write to PostgreSQL, and its join of 40,000 hours took about 100 seconds where plain SQL took under 2. The price of our choice is that we write and test a few functions ourselves, and that the free plan has monthly limits. So far this is proven on local PostgreSQL servers only. The service check still has to confirm it on Neon.
+
+![Hopsworks page: a payment method is required](screenshots/day-01-hopsworks-asks-for-a-card.png)
+
+*The Hopsworks sign-up asks for a payment method, 2 January 2027.*
 
 ## 13. Issues we hit and how we fixed them
 
@@ -198,7 +207,7 @@ The full log, with what was tried, is in [docs/ISSUES.md](../docs/ISSUES.md).
 |---|---|---|---|
 | 1 | The first commit took about seven minutes | The secret scanner is built from source the first time | Waited once. Later commits take seconds |
 | 1 | The secret scan refused our own commit | A made-up key in a test looked real | Changed the made-up value instead of adding an exception |
-| 1 | The Hopsworks client can't write Delta tables on Windows | No Windows build of the package exists | Write from WSL or GitHub. The package loads there, and a real write is still to be tested |
+| 1 | The Hopsworks client can't write Delta tables on Windows | No Windows build of the package exists | Planned to write from Linux. No longer needed since PostgreSQL replaced Hopsworks |
 | 1 | The dependency audit found a vulnerable package | Hopsworks limits `fsspec` to old versions | Overrode the limit and checked that the client still loads |
 | 1 | A review found that the Hopsworks login did not check the server's certificate | The client's default is off | Turned it on, before any real key was used |
 | 1 | A test passed although the code was wrong | Our stand-in for the Hopsworks client behaved differently from the real one | Read the client's code, corrected the stand-in, then fixed the code |
@@ -206,6 +215,8 @@ The full log, with what was tried, is in [docs/ISSUES.md](../docs/ISSUES.md).
 | 2 | A long error message could show most of a key | The message was cut short before the key was removed | Remove first, then cut. Found before any real key was used |
 | 2 | One incomplete answer stopped the whole run | The code expected a list of times and got nothing | Every list is checked first, and the source then counts as down |
 | 2 | OpenWeather's NO2, SO2 and CO drop sharply on 6 April 2025 | Not known. Probably a change in OpenWeather's own model | Found with the first real key and measured. Its pollutants are stored but kept out of the models |
+| 2 | Hopsworks asked for a payment card, although its free plan says it needs none | A rule on their side for some accounts | Replaced it with PostgreSQL on Neon |
+| 2 | The secret scan missed database addresses, which contain a password | Our rules covered only the key types of Day 1 | Two new rules, added before the database account was created |
 | 2 | CodeQL blocked the pull request | It took a harmless comparison in a test for an unsafe address check | Made the test compare the exact list of services |
 
 ## 14. Known risks and limits
@@ -217,8 +228,8 @@ These are problems we expect but may not meet. If one really happens, it is also
 | Groq's daily limit runs out | No new LLM text that day | Few calls, a daily cap, a second model, then templates | Not seen |
 | The LLM invents numbers | A wrong warning or report | Every number is checked against the input data | Not seen |
 | GitHub runs the hourly job late or skips it | Missing hours | Each run fetches the last 72 hours again | Not seen |
-| Hopsworks writes are slow, or its limit on stored models is reached (100 in older documents, no longer published) | Slow jobs, or models that can't be saved | Delta tables, and only promoted models are registered | Not seen |
-| Hopsworks does not accept direct Delta writes from outside | Each write starts a slow Spark job | The service check tests this before the hourly job depends on it. The fallback is the queue and Spark route | Not seen, not yet tested |
+| Neon asks for a card too, or behaves differently from a local PostgreSQL | No place to store data | The service check tests it before the hourly job depends on it. The same code works with another PostgreSQL provider | Not seen, not yet tested |
+| Neon's monthly limits are used up (100 compute hours, 5 GB of downloads) | The database stops until the next month, and with it the jobs and the page | Small and few model files, kept in a cache, and a dashboard that remembers the last forecast. These come with Days 5 and 6 | Not seen |
 | The AQICN station goes offline | No real-sensor check | It is only a check, so forecasts don't depend on it | Not seen |
 | Our air-quality data is a model estimate that differs from real sensors | AQI forecasts can differ from what people measure | Compared with AQICN and stated openly | Not seen |
 | Live data doesn't match the backfill | Models see something they were not trained on | Same sources and code for both, with an overlap check. A recent overlap can't show an old change, so the history itself is checked too | **Happened**, for wind speed before 12 November 2024 and for OpenWeather's pollutants before 6 April 2025. See section 13 |
