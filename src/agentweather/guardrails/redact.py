@@ -1,6 +1,7 @@
 """Remove API keys from text before it is logged, raised or saved.
 
 OpenWeather and AQICN take their key in the web address, and network errors often print the address.
+The database's address holds its password.
 """
 
 import logging
@@ -14,22 +15,33 @@ from agentweather.config import SECRET_NAMES
 
 HIDDEN = "[key-hidden]"  # without a space, so that the patterns below see it as one piece
 
+LOGIN = re.compile(r"(?<=://)[^:/@\s]*:[^/@\s]+(?=@)")  # user:password in an address
+
 # Keys we don't hold ourselves, found by where they stand in the text.
 PATTERNS = [
+    LOGIN,
     re.compile(r"(?i)(?<=appid=)[^&\s\"'<>]+"),
     re.compile(r"(?i)(?<=token=)[^&\s\"'<>]+"),
     re.compile(r"(?i)(?<=bearer )[^\s\"'<>]+"),
     re.compile(r"(?i)(?<=apikey )[^\s\"'<>]+"),
-    re.compile(r"\bgsk_\w+"),
+    re.compile(r"\bgsk_\w+"),  # Groq
+    re.compile(r"\bnpg_\w+"),  # a Neon password
 ]
+
+
+def secret_parts(value: str) -> list[str]:
+    """The value itself, and if it is an address with a login, the password on its own as well."""
+    login = LOGIN.search(value)
+    return [value, login[0].partition(":")[2]] if login else [value]
 
 
 def redact(text: str) -> str:
     for name in SECRET_NAMES:
         key = os.environ.get(name, "").strip()
         if key:
-            for written in (key, quote(key, safe=""), quote_plus(key)):
-                text = text.replace(written, HIDDEN)
+            for part in secret_parts(key):
+                for written in (part, quote(part, safe=""), quote_plus(part)):
+                    text = text.replace(written, HIDDEN)
     for pattern in PATTERNS:
         text = pattern.sub(HIDDEN, text)
     return text

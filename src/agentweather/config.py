@@ -9,7 +9,7 @@ import yaml
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]
-SECRET_NAMES = ("OPENWEATHER_API_KEY", "AQICN_TOKEN", "GROQ_API_KEY", "HOPSWORKS_API_KEY")
+SECRET_NAMES = ("OPENWEATHER_API_KEY", "AQICN_TOKEN", "GROQ_API_KEY", "DATABASE_URL")
 
 
 class ConfigError(RuntimeError):

@@ -39,6 +39,8 @@ def test_a_key_we_hold_is_hidden_plain_and_as_written_in_a_url(planted_key, writ
         ("{'Authorization': 'Bearer abc123'}", f"Bearer {HIDDEN}"),
         ("Authorization: ApiKey abc123", f"ApiKey {HIDDEN}"),
         ("bad key gsk_abc123 given", f"bad key {HIDDEN} given"),
+        ("postgresql://owner:abc123@db.test/main", f"postgresql://{HIDDEN}@db.test/main"),
+        ("login with npg_abc123 failed", f"login with {HIDDEN} failed"),
     ],
 )
 def test_a_key_we_do_not_hold_is_hidden_by_where_it_stands(text, safe):
@@ -60,8 +62,20 @@ def test_our_own_key_in_an_address_is_replaced_once(planted_key):
     assert redact(f"/w?appid={PLANTED}&units=metric") == f"/w?appid={HIDDEN}&units=metric"
 
 
+@pytest.mark.parametrize("text", ["cannot open {address}", "wrong password {password} for owner"])
+def test_the_database_address_and_its_password_alone_are_hidden(monkeypatch, text):
+    planted = "not-a-real-key"
+    address = f"postgresql://owner:{planted}@db.test/main"
+    monkeypatch.setenv("DATABASE_URL", address)
+
+    cleaned = redact(text.format(address=address, password=planted))
+
+    assert HIDDEN in cleaned
+    assert planted not in cleaned
+
+
 def test_ordinary_text_is_left_alone():
-    text = "Open-Meteo: 72 hours, 2 gaps, max tokens 8000, key event_time"
+    text = "Open-Meteo: 72 hours at https://x.test:443/a, 2 gaps, max tokens 8000, key event_time"
 
     assert redact(text) == text
 
