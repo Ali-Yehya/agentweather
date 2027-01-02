@@ -24,9 +24,13 @@ def test_a_key_in_the_text_is_refused_by_name(text):
     assert "not-a-real-key" not in str(refusal.value)
 
 
-def test_a_link_with_our_hopsworks_project_number_is_refused():
-    with pytest.raises(SystemExit, match="project number"):
-        ct.refuse_private("explore it here https://eu-west.cloud.hopsworks.ai:443/p/12345/fs", KEYS)
+def test_the_database_password_is_refused_even_without_the_rest_of_its_address(tmp_path):
+    planted = "not-a-real-key"
+    (tmp_path / ".env.example").write_text("DATABASE_URL=\n")
+    (tmp_path / ".env").write_text(f"DATABASE_URL=postgresql://owner:{planted}@db.test/main\n")
+
+    with pytest.raises(SystemExit, match="DATABASE_URL"):
+        ct.refuse_private(f"login failed with {planted}", ct.known_keys(tmp_path))
 
 
 def test_ordinary_text_is_allowed():
@@ -34,15 +38,14 @@ def test_ordinary_text_is_allowed():
 
 
 def test_keys_are_taken_from_the_env_file_and_from_the_environment(monkeypatch, tmp_path):
-    (tmp_path / ".env.example").write_text("GROQ_API_KEY=\nHOPSWORKS_PROJECT=\n")
-    (tmp_path / ".env").write_text("GROQ_API_KEY=from-file\nHOPSWORKS_PROJECT=my-project\n")
+    (tmp_path / ".env.example").write_text("GROQ_API_KEY=\n")
+    (tmp_path / ".env").write_text("GROQ_API_KEY=from-file\n")
     monkeypatch.setenv("GROQ_API_KEY", "from-environment")
 
     known = ct.known_keys(tmp_path)
 
     assert ("GROQ_API_KEY", "from-file") in known
     assert ("GROQ_API_KEY", "from-environment") in known
-    assert "HOPSWORKS_PROJECT" not in dict(known)
 
 
 @pytest.mark.parametrize("where", ["command", "output"])

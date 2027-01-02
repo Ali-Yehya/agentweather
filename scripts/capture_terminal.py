@@ -5,13 +5,11 @@ Run:  uv run python scripts/capture_terminal.py day-01-tests.png uv run pytest
 Nothing is edited: the image holds the command, everything it printed, its exit code and the time.
 
 The repo is public, so nothing is printed or saved if the command or its output contains one of our
-keys (from .env or the environment) or a link with our Hopsworks project number. The project's name
-is allowed.
+keys, from .env or the environment.
 """
 
 import io
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +23,7 @@ from rich.terminal_theme import MONOKAI
 from rich.text import Text
 
 from agentweather.config import ROOT, load_city
+from agentweather.guardrails.redact import secret_parts
 
 BROWSERS = [
     "google-chrome",
@@ -34,14 +33,13 @@ BROWSERS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
 ]
 COLUMNS = 118
-NOT_SECRET = {"HOPSWORKS_PROJECT"}
-PROJECT_LINK = re.compile(r"hopsworks\.ai(:\d+)?/p/\d+")
 
 
 def known_keys(root: Path) -> list[tuple[str, str | None]]:
     in_file = list(dotenv_values(root / ".env").items())
     in_environment = [(name, os.environ.get(name)) for name in dotenv_values(root / ".env.example")]
-    return [(name, value) for name, value in in_file + in_environment if name not in NOT_SECRET]
+    found = [(name, value) for name, value in in_file + in_environment if value]
+    return [(name, part) for name, value in found for part in secret_parts(value)]
 
 
 def refuse_private(text: str, keys: list[tuple[str, str | None]]) -> None:
@@ -50,10 +48,6 @@ def refuse_private(text: str, keys: list[tuple[str, str | None]]) -> None:
     for name, value in keys:
         if value and "".join(value.split()) in joined:
             raise SystemExit(f"Refused: this would show the value of {name}. Nothing was saved.")
-    if PROJECT_LINK.search(joined):
-        raise SystemExit(
-            "Refused: this would show our Hopsworks project number. Nothing was saved."
-        )
 
 
 def to_html(command: str, output: str, exit_code: int, taken_at: str) -> str:

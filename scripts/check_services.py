@@ -5,35 +5,32 @@ Run:  uv run python scripts/check_services.py
 OpenWeather and AQICN take their key in the URL, and httpx puts the full URL in its error messages
 and its log lines. So this script never prints an exception's text, only its type or status code.
 
-The Feature Store check writes a Delta table, which the Hopsworks client can do only on Linux.
-On Windows, run it in WSL or through the "Service check" workflow on GitHub.
+The database holds both the feature store and the model registry. Its checks leave nothing behind.
 """
 
-import contextlib
-import functools
-import importlib.util
-import io
+import hashlib
 import logging
 import os
 import sys
-import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 
+import certifi
 import httpx
-import pandas as pd
+import psycopg
 
 from agentweather.config import City, ConfigError, load_city, load_env_file, require_settings
 
 AQICN_STATION = "A401143"  # University of Karachi
 GROQ_MODEL = "openai/gpt-oss-20b"
 STALE_AFTER_HOURS = 24
-HOPSWORKS_HOST = "eu-west.cloud.hopsworks.ai"
-TEST_NAME = "service_check"
-CAN_WRITE_DELTA = importlib.util.find_spec("deltalake") is not None
+WRITE_ROW = """
+    INSERT INTO service_check VALUES (%s, %s)
+    ON CONFLICT (event_time) DO UPDATE SET value = EXCLUDED.value
+"""
+READ_MODEL = "SELECT file, sha256 FROM service_check"
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
@@ -129,93 +126,56 @@ def check_groq(client: httpx.Client, key: str) -> str:
     return f"{GROQ_MODEL} answered; {limits}; models: {names}"
 
 
-def connect_hopsworks():
-    import hopsworks  # slow to import, so only when it is needed
-
-    values = require_settings("HOPSWORKS_API_KEY", "HOPSWORKS_PROJECT")
-    return hopsworks.login(
-        host=os.environ.get("HOPSWORKS_HOST", "").strip() or HOPSWORKS_HOST,
-        project=values["HOPSWORKS_PROJECT"],
-        api_key_value=values["HOPSWORKS_API_KEY"],
-        engine="python",
-        hostname_verification=True,  # the default, False, skips the server's certificate check
+def connect_database() -> psycopg.Connection:
+    """Connect to PostgreSQL, and make sure it is the right server before the password is sent."""
+    return psycopg.connect(
+        require_settings("DATABASE_URL")["DATABASE_URL"],
+        sslmode="verify-full",  # Neon's own address only asks for encryption, not for proof
+        sslrootcert=certifi.where(),
+        connect_timeout=20,
+        autocommit=True,
     )
 
 
-@contextlib.contextmanager
-def deleted_afterwards(item):
-    """Always delete a test table or model, without letting a failed delete hide the first error."""
-    first_error = None
-    try:
-        yield
-    except Exception as error:
-        first_error = error
-    if item.id is not None:  # it has an id only once Hopsworks has registered it
-        try:
-            item.delete()
-        except Exception as error:
-            before = f"{describe(first_error)}; " if first_error else ""
-            problem = f"'{TEST_NAME}' could not be deleted: {type(error).__name__}"
-            raise CheckFailed(before + problem) from None
-    if first_error:
-        raise first_error
+def check_database() -> str:
+    with connect_database() as connection:
+        version = connection.execute("SHOW server_version").fetchone()[0]
+    return f"connected to PostgreSQL {version.split()[0]}"
 
 
-def check_registry(project) -> str:
-    """Save a tiny model, then delete it."""
-    registry = project.get_model_registry()
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        Path(folder, "model.txt").write_text("a tiny test model", encoding="utf-8")
-        model = registry.python.create_model(name=TEST_NAME, description="Deleted after the check")
-        with deleted_afterwards(model):
-            start = time.perf_counter()
-            try:
-                model.save(folder)
-            except AttributeError:
-                if model.id is None:
-                    raise
-                # Client 5.2.5 crashes like this when it gives up waiting for the saved model.
-                raise CheckFailed(
-                    "the model was saved but did not appear in the registry"
-                ) from None
-            seconds = time.perf_counter() - start
-    return f"saved a test model in {seconds:.1f} s, then deleted it"
-
-
-def check_feature_store(project) -> str:
-    """Write 10 rows to a test table, read them back, then delete the table."""
-    if not CAN_WRITE_DELTA:
-        raise CheckFailed(
-            "Delta tables can't be written from Windows. Run this in WSL or on GitHub"
+def check_feature_store() -> str:
+    """Write the same 10 hours twice, as the hourly job will. The second values must win."""
+    hours = [datetime(2027, 1, 1, hour, tzinfo=UTC) for hour in range(10)]
+    # Everything in this block is undone at the end, even after an error.
+    with connect_database() as connection, connection.transaction(force_rollback=True):
+        connection.execute(
+            "CREATE TABLE service_check (event_time timestamptz PRIMARY KEY, value float8)"
         )
-    rows = pd.DataFrame(
-        {
-            "id": range(10),
-            "event_time": pd.date_range("2027-01-01", periods=10, freq="h", tz="UTC"),
-            "value": [n / 10 for n in range(10)],
-        }
-    )
-    table = project.get_feature_store().create_feature_group(
-        name=TEST_NAME,
-        description="Deleted after the check",
-        primary_key=["id"],
-        event_time="event_time",
-        online_enabled=False,
-        time_travel_format="DELTA",
-        stream=False,  # write directly, without Kafka or a Spark job
-        statistics_config=False,
-    )
-    with deleted_afterwards(table):
         start = time.perf_counter()
-        table.insert(rows, wait=True)
-        written = time.perf_counter()
-        stored = table.read().sort_values("id")
-        finished = time.perf_counter()
-    if stored["id"].tolist() != rows["id"].tolist() or (
-        stored["value"].tolist() != rows["value"].tolist()
-    ):
+        with connection.cursor() as cursor:
+            for value in (1.5, 2.5):
+                cursor.executemany(WRITE_ROW, [(hour, value) for hour in hours])
+        seconds = time.perf_counter() - start
+        stored = connection.execute("SELECT * FROM service_check ORDER BY event_time").fetchall()
+    if stored != [(hour, 2.5) for hour in hours]:
         raise CheckFailed("the rows read back differ from the rows written")
-    return f"wrote 10 rows in {written - start:.1f} s, read them in {finished - written:.1f} s"
+    return f"wrote 10 rows twice in {seconds:.1f} s, without duplicates"
+
+
+def check_registry() -> str:
+    """Save a file the size of a small model with its SHA-256, and read it back."""
+    file = os.urandom(300_000)
+    with connect_database() as connection, connection.transaction(force_rollback=True):
+        connection.execute("CREATE TABLE service_check (file bytea, sha256 text)")
+        start = time.perf_counter()
+        connection.execute(
+            "INSERT INTO service_check VALUES (%s, %s)", (file, hashlib.sha256(file).hexdigest())
+        )
+        stored, sha256 = connection.execute(READ_MODEL, binary=True).fetchone()
+        seconds = time.perf_counter() - start
+    if hashlib.sha256(stored).hexdigest() != sha256:
+        raise CheckFailed("the file changed on its way to the database and back")
+    return f"saved a 0.3 MB file, and the same file came back in {seconds:.1f} s"
 
 
 def describe(error: Exception) -> str:
@@ -228,9 +188,7 @@ def describe(error: Exception) -> str:
 def run_check(service: str, check: Callable[[], str]) -> Result:
     start = time.perf_counter()
     try:
-        # The Hopsworks client prints links that contain our project number.
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            ok, detail = True, check()
+        ok, detail = True, check()
     except Exception as error:
         ok, detail = False, describe(error)
     return Result(service, ok, time.perf_counter() - start, detail)
@@ -259,8 +217,6 @@ def main() -> int:
     def setting(name: str) -> str:
         return require_settings(name)[name]
 
-    project = functools.cache(connect_hopsworks)
-
     with httpx.Client(timeout=20) as client:
         return run_all(
             {
@@ -270,9 +226,9 @@ def main() -> int:
                 ),
                 "AQICN": lambda: check_aqicn(client, setting("AQICN_TOKEN")),
                 "Groq": lambda: check_groq(client, setting("GROQ_API_KEY")),
-                "Hopsworks": lambda: project() and "connected to the project",
-                "Registry": lambda: check_registry(project()),
-                "Feature Store": lambda: check_feature_store(project()),
+                "Database": check_database,
+                "Feature Store": check_feature_store,
+                "Registry": check_registry,
             }
         )
 
