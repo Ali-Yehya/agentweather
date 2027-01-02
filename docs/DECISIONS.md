@@ -79,7 +79,8 @@ These are published figures, read on 1 January 2027. The ones for our own accoun
 - **Options:** pick one, or keep both and add their average.
 - **Choice:** keep both and add the average. If one is missing, the average is the other one's value.
 - **Why:** nothing is lost, and the models on Day 5 can show which version helps.
-- **Cost:** if the two sources differ a lot, the average jumps when one is down. We can't measure this until the OpenWeather key is set up.
+- **Cost:** if the two sources differ a lot, the average jumps when one is down. Measured on 2 January 2027: since April 2025, losing OpenWeather moves the average by 17% (O3) to 50% (NO2) in a typical hour.
+- **Open again since 2 January 2027:** OpenWeather's values change their meaning in April 2025 (issue 11), and the average changes with them. Before Day 3 builds features, we have to choose which pollutants the models may use.
 
 ### 11. One careful way to call a service
 - **Question:** what may a request do?
@@ -95,6 +96,6 @@ These are published figures, read on 1 January 2027. The ones for our own accoun
 
 ### 13. Test answers: real ones where allowed
 - **Question:** the tests need answers from each service. Where do they come from?
-- **Choice:** real recorded answers for Open-Meteo. For OpenWeather, hand-written ones in the documented format until we have a key. For AQICN, always hand-written.
+- **Choice:** real recorded answers for Open-Meteo and, since 2 January 2027, for OpenWeather. For AQICN, always hand-written.
 - **Why:** AQICN's terms don't allow its data to be passed on, and this repo is public.
-- **Cost:** tests for OpenWeather and AQICN only prove that we read the documentation correctly.
+- **Cost:** tests for AQICN only prove that we read the documentation correctly. A real call on 2 January 2027 worked.

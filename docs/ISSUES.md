@@ -67,3 +67,21 @@ Only things that really happened, written when they happened.
 - **Cause:** a false alarm. The test asked whether an address is in a list, which looks like an unsafe way to check an address.
 - **Fix:** the test now compares the exact set of services. That is stricter, and no exception was needed.
 - **How we know it is fixed:** the check has to pass on the pull request.
+
+## 2 January 2027
+
+### 11. OpenWeather's pollutants mean something else from 6 April 2025
+- **What we saw:** with the first real key, we compared OpenWeather's pollutants with Open-Meteo's for 37,560 hours since August 2022. From 6 April 2025, 01:00 UTC, several of OpenWeather's values drop sharply. Middle values for the year before and the year after:
+
+  | | OpenWeather before | OpenWeather after | Open-Meteo before | Open-Meteo after |
+  |---|---|---|---|---|
+  | NO2, µg/m³ | 14.7 | 0.09 | 12.4 | 14.8 |
+  | SO2, µg/m³ | 4.7 | 0.41 | 7.7 | 14.0 |
+  | CO, µg/m³ | 501 | 109 | 270 | 368 |
+  | PM2.5, µg/m³ | 34.5 | 24.1 | 23.0 | 26.5 |
+
+- **Also in that history:** 34 gaps of 24, 48 or 120 hours (1,104 hours in total), four values of -9999, and 24 hours on 4 April 2025 that are an exact copy of 29 March.
+- **Cause:** not known. A change in OpenWeather's own model is likely. The step comes right after its longest gap.
+- **What we ruled out:** a real change in the air, because Open-Meteo's values for the same pollutants did not fall.
+- **Fix:** the -9999 values were already caught by the check for impossible values, and a test now proves it. The step itself has no fix in the code that fetches data. It decides which pollutants the models may use. See decision 10.
+- **How we know it is fixed:** it is not fixed yet. It is measured and listed in the known risks.

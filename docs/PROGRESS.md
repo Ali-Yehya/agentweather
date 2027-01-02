@@ -9,8 +9,9 @@ Deadline: 11 January 2027, 11:59 PM (Asia/Karachi). A day is ticked only when it
   - Left: screenshots of the passing service check and of the Hopsworks project.
 - [x] **Day 2, Sat 2 Jan:** fetch, fuse, impute (done on 1 Jan, one day early)
   - Built: clients for Open-Meteo, OpenWeather and AQICN, checks for impossible values, joining into one row per hour, filling gaps, and one command that prints the last 72 hours.
-  - Built: key removal for logs, errors and saved answers. 288 tests in total.
-  - Left: the first real calls to OpenWeather and AQICN, once the keys are set up. Record OpenWeather's answers for the tests, compare its pollutants with Open-Meteo's, and take the picture of the 72 hours again.
+  - Built: key removal for logs, errors and saved answers. 289 tests in total.
+  - Done on 2 Jan with real keys: OpenWeather and AQICN answer as expected, the tests use OpenWeather's real answers, and its pollutants were compared with Open-Meteo's. They change their meaning in April 2025 (issue 11).
+  - Left: choose which pollutants the models may use (decision 10), before Day 3.
 - [ ] **Day 3, Sun 3 Jan:** features, Feature Store, hourly job live
 - [ ] **Day 4, Mon 4 Jan:** backfill, targets, EDA
 - [ ] **Day 5, Tue 5 Jan:** first models, registry, promotion gate

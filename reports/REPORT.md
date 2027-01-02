@@ -46,10 +46,12 @@ The two Open-Meteo weather services have different addresses, so we compared the
 
 UV is offered by two Open-Meteo services, and they don't agree. Over the same 30 days they differed by 0.59 index points on average in daytime, and by up to 2.15. We always take it from the air-quality service, because that is the one with hourly history.
 
+**OpenWeather's pollutants have a step too.** We compared them with Open-Meteo's for 37,560 hours since August 2022. From 6 April 2025 on, OpenWeather's NO2 almost disappears: its middle value was 14.7 µg/m³ in the year before and 0.09 in the year after. SO2 fell from 4.7 to 0.41 and CO from 501 to 109. Open-Meteo's values for the same pollutants did not fall, so the air did not change like that. The cause is not known, but a change in OpenWeather's own model is likely. Even before the step, the two sources agreed only loosely. Over the whole period, the correlation is between 0.34 and 0.52, depending on the pollutant. OpenWeather's history also has 34 gaps of one to five days, and one day that is a copy of an earlier one. This matters for the average of both sources, which changes its meaning on the same day.
+
 ### Limits to keep in mind
 - **Open-Meteo's values are model estimates, not measurements.** Its air-quality model works in steps of three hours on a grid of about 45 km, so it can't show differences between parts of the city.
 - **OpenWeather's own index is not used.** It runs from 1 to 5 and can't be compared with the US AQI, which runs to 500. We take its pollutant concentrations only.
-- **OpenWeather and AQICN have not been called with a real key yet.** Their code was written from the public documentation and tested with made-up answers in that format.
+- **OpenWeather's pollutants are not one consistent record.** See below.
 
 ### One row per hour
 Each source becomes a table with UTC times and with the unit in every column name, such as `wind_speed_kmh`. A change of unit by Open-Meteo is treated as an error, because a silent switch from km/h to m/s would look like a calm day. OpenWeather sends wind in m/s, so we convert it.
@@ -65,7 +67,7 @@ If a source is down, its columns are missing and the run continues with the othe
 
 ![Terminal output: the last 72 hours for Karachi, one row per hour](screenshots/day-02-fused-72-hours.png)
 
-*The last 72 hours for Karachi, printed by one command on 1 January 2027. OpenWeather and AQICN are shown as down because their keys were not set up yet.*
+*The last 72 hours for Karachi, printed by one command on 2 January 2027, with all five sources answering. The sensor's value is left out on purpose.*
 
 ### Impossible values
 Before joining, each value is compared with the lowest and highest possible value for its column. Humidity of 140% or negative rain is set aside, counted in the log, and treated as missing. The limits are wide on purpose, so that a rare dust storm is not thrown away: PM10 may reach 5,000 µg/m³, and the highest value for Karachi since August 2022 is 643.
@@ -82,7 +84,9 @@ Gaps are filled from past values only, metric by metric, and every filled value 
 The rule depends on how many hours have been missing **so far**, not on how long the gap turns out to be. A live run can't know that a gap will end in two hours. If the history were filled with that knowledge, the models would train on something that real use never offers. So the first three hours of a long gap are also carried forward. A filled value is never used to fill another one.
 
 ### What the real record looks like
-We checked every hour from 5 August 2022 to 1 January 2027 from Open-Meteo: 38,641 hours of weather and the same number for air quality. No hour was missing or repeated. One value was impossible, an ozone reading of -1 on 5 August 2022, and the check caught it. So filling gaps matters mostly for single missing hours in live data. It does not help when a whole service is down: one request covers all the hours of a run, so the earlier values are missing too. The service's columns then stay empty until it is back.
+We checked every hour from 5 August 2022 to 1 January 2027 from Open-Meteo: 38,641 hours of weather and the same number for air quality. No hour was missing or repeated. One value was impossible, an ozone reading of -1 on 5 August 2022, and the check caught it. OpenWeather's pollution history lacks 1,104 hours of the same period, always whole days, and holds four values of -9999, which the check also catches.
+
+For Open-Meteo, filling gaps matters mostly for single missing hours in live data. It does not help when a whole service is down: one request covers all the hours of a run, so the earlier values are missing too. The service's columns then stay empty until it is back.
 
 ## 10. Testing
 
@@ -98,16 +102,16 @@ Tests run on every pull request and never call a live API. Anything that could s
 
 *The test run on 1 January 2027. Coverage counts the package in `src/`, which holds only the settings code so far.*
 
-**Day 2** brought the total to 288 tests. The new ones cover five things:
-- Each service with a normal, empty and malformed answer, a timeout, and "too many requests". Open-Meteo's answers are real recordings. The others are written by hand.
+**Day 2** brought the total to 289 tests. The new ones cover five things:
+- Each service with a normal, empty and malformed answer, a timeout, and "too many requests". Open-Meteo's and OpenWeather's answers are real recordings. AQICN's are written by hand.
 - Every column holds the right variable, in the right unit, for the right hour and the right city.
 - Joining: missing hours, repeated hours, each source being down, and random mixes of gaps and repeats, which must always give one sorted row per hour.
 - Filling gaps: each rule, and that later data never changes an earlier row. A live window must give the same values as the full history.
 - Keys: a fake key is planted in addresses, error messages, log lines, crashes and saved answers, and must not come out.
 
-![Terminal output: 288 tests passed](screenshots/day-02-tests.png)
+![Terminal output: 289 tests passed](screenshots/day-02-tests.png)
 
-*The full test run with coverage, 1 January 2027.*
+*The full test run with coverage, 2 January 2027.*
 
 A review of the Day 2 code by independent AI agents then reported 36 problems. A second agent tried to disprove each one, and 31 held up. Without repeats, that is 26. We fixed 24 of them in the code and the tests. The other two are limits that later days must handle: the change in wind, and empty columns while a service is down.
 
@@ -180,7 +184,7 @@ Each decision is logged with its options and costs in [docs/DECISIONS.md](../doc
 | 1 | Override the Hopsworks limit on `fsspec` | The version it allows has a known vulnerability |
 | 2 | Take each value from the same source for past and live data | A model must see in real use what it saw in training |
 | 2 | Fill a gap by how long it has lasted so far | A live run can't know how long a gap will last |
-| 2 | Keep pollutants from both sources and add their average | Nothing is lost, and Day 5 can show which version helps |
+| 2 | Keep pollutants from both sources and add their average | Nothing is lost. Which of them the models may use is open again, because of the step in OpenWeather's data |
 | 2 | Give up on a service quickly | The next hourly run fetches the same hours again |
 | 2 | Write AQICN test answers by hand | Its terms don't allow its data to be passed on |
 
@@ -201,6 +205,7 @@ The full log, with what was tried, is in [docs/ISSUES.md](../docs/ISSUES.md).
 | 2 | Wind speeds from before 12 November 2024 are about 60% higher than today's | The weather model behind Open-Meteo probably changed on 12 November 2024 | Found in review and measured. Days 4 and 5 must train the wind model with this in mind |
 | 2 | A long error message could show most of a key | The message was cut short before the key was removed | Remove first, then cut. Found before any real key was used |
 | 2 | One incomplete answer stopped the whole run | The code expected a list of times and got nothing | Every list is checked first, and the source then counts as down |
+| 2 | OpenWeather's NO2, SO2 and CO drop sharply on 6 April 2025 | Not known. Probably a change in OpenWeather's own model | Found with the first real key and measured. The choice of pollutants for the models has to take it into account |
 | 2 | CodeQL blocked the pull request | It took a harmless comparison in a test for an unsafe address check | Made the test compare the exact list of services |
 
 ## 14. Known risks and limits
@@ -216,9 +221,9 @@ These are problems we expect but may not meet. If one really happens, it is also
 | Hopsworks does not accept direct Delta writes from outside | Each write starts a slow Spark job | The service check tests this before the hourly job depends on it. The fallback is the queue and Spark route | Not seen, not yet tested |
 | The AQICN station goes offline | No real-sensor check | It is only a check, so forecasts don't depend on it | Not seen |
 | Our air-quality data is a model estimate that differs from real sensors | AQI forecasts can differ from what people measure | Compared with AQICN and stated openly | Not seen |
-| Live data doesn't match the backfill | Models see something they were not trained on | Same sources and code for both, with an overlap check. A recent overlap can't show an old change, so the history itself is checked too | **Happened on 1 January**, for wind speed before 12 November 2024. See section 13 |
+| Live data doesn't match the backfill | Models see something they were not trained on | Same sources and code for both, with an overlap check. A recent overlap can't show an old change, so the history itself is checked too | **Happened**, for wind speed before 12 November 2024 and for OpenWeather's pollutants before 6 April 2025. See section 13 |
 | A data service is down for hours | Its columns are empty in every run until it is back, and would replace good stored values | The run continues with the other sources. Protecting stored values belongs to Day 3, when storing starts | Not seen |
-| OpenWeather or AQICN answer differently from their documentation | Their values are missing until the code is corrected | The source counts as down, and the rest goes on. To be checked with the first real keys | Not seen, not yet tested |
+| OpenWeather or AQICN answer differently from their documentation | Their values are missing until the code is corrected | The source counts as down, and the rest goes on. Both were called with real keys on 2 January 2027 and answered as documented | Not seen |
 | Little or no winter rain, so R² is undefined | No meaningful rain score | Extra rain scores, and validation that includes a rainy season | Not seen |
 | Changing seasons look like drift | False drift alarms | Compared with the same time of year | Not seen |
 | Drift keeps starting new training runs | Wasted runs | 24-hour cooldown | Not seen |
