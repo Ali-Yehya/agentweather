@@ -3,6 +3,7 @@ title = "AgentWeather secret scan"
 # OpenWeather and AQICN keys are plain hex, so they are found by the words near them. The gap of up
 # to 40 characters covers settings, URLs, JSON, YAML and notebooks. It stops at "@", so an action
 # pinned to a commit, like some-token-action@<commit>, is not mistaken for a key.
+# The rule for database addresses skips braces and "$", because {password} is only a placeholder.
 
 [extend]
 useDefault = true
@@ -14,9 +15,16 @@ regex = '''\bgsk_[A-Za-z0-9]{40,60}\b'''
 keywords = ["gsk_"]
 
 [[rules]]
-id = "agentweather-hopsworks"
-description = "Hopsworks API key"
-regex = '''\b[A-Za-z0-9]{16}\.[A-Za-z0-9]{64}\b'''
+id = "agentweather-neon"
+description = "Neon database password"
+regex = '''\bnpg_[A-Za-z0-9]{10,}\b'''
+keywords = ["npg_"]
+
+[[rules]]
+id = "agentweather-database-address"
+description = "Database address with a password"
+regex = '''(?i)\bpostgres(?:ql)?://[^:/@\s]+:([^/@\s{}$]{12,})@'''
+keywords = ["postgres"]
 
 [[rules]]
 id = "agentweather-openweather"

@@ -4,8 +4,9 @@ AgentWeather is a student project. The code, the workflow logs and the dashboard
 everything here is built on the assumption that strangers can read it.
 
 ## What is protected
-- **API keys** for OpenWeather, AQICN, Groq and Hopsworks. They live in a local `.env` file that git
-  ignores, and in GitHub Actions secrets. They are never in the code.
+- **API keys** for OpenWeather, AQICN and Groq, and the **database address**, which holds its
+  password. They live in a local `.env` file that git ignores, and in GitHub Actions secrets. They are
+  never in the code.
 - **The `main` branch.** Changes arrive through a pull request, and the checks below must pass first.
 
 ## What checks it

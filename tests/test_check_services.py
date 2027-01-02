@@ -4,8 +4,10 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 
+import certifi
 import check_services as cs
 import httpx
+import psycopg
 import pytest
 
 from agentweather.config import load_city
@@ -162,176 +164,79 @@ def test_open_meteo_without_the_hours_we_need_is_a_failure():
         cs.check_open_meteo(client_returning(200, body), CITY)
 
 
-class FakeTable:
-    """Like the real table, it gets an id when it is registered, before any data is written."""
-
-    def __init__(self, lose_rows=0, insert_error=None, read_error=None, delete_error=None):
-        self.lose_rows = lose_rows
-        self.insert_error, self.read_error = insert_error, read_error
-        self.delete_error = delete_error
-        self.id, self.deleted = None, False
-
-    def insert(self, frame, wait):
-        self.id, self.frame = 7, frame
-        if self.insert_error:
-            raise self.insert_error
-
-    def read(self):
-        if self.read_error:
-            raise self.read_error
-        # The real store gives no promise about row order.
-        return self.frame.iloc[self.lose_rows :].iloc[::-1]
-
-    def delete(self):
-        if self.delete_error:
-            raise self.delete_error
-        self.deleted = True
-
-
-class FakeModel:
-    def __init__(self, fail_on_upload=False, never_appears=False):
-        self.fail_on_upload, self.never_appears = fail_on_upload, never_appears
-        self.id, self.deleted = None, False
-
-    def save(self, folder):
-        if self.fail_on_upload:
-            raise RuntimeError("upload broke")
-        self.id = "service_check_1"
-        if self.never_appears:
-            # What the real 5.2.5 client does when it gives up waiting for the model.
-            raise AttributeError("'NoneType' object has no attribute 'get_url'")
-        return self
-
-    def delete(self):
-        if self.id is None:
-            raise AttributeError("nothing to delete")
-        self.deleted = True
-
-
-class FakeProject:
-    """Only the few calls the check makes. It prints a project link, as the real client does."""
-
-    def __init__(self, table=None, model=None):
-        self.table, self.model = table, model
-        self.python = self
-
-    def get_feature_store(self):
-        print("explore it here https://example.test/p/12345")
-        return self
-
-    get_model_registry = get_feature_store
-
-    def create_feature_group(self, **options):
-        self.options = options
-        return self.table
-
-    def create_model(self, **options):
-        return self.model
-
-
 @pytest.fixture
-def delta_available(monkeypatch):
-    monkeypatch.setattr(cs, "CAN_WRITE_DELTA", True)
+def database(monkeypatch, postgres):
+    """Point the check at the throwaway database, and give the test its own connection to it."""
+    monkeypatch.setattr(cs, "connect_database", lambda: psycopg.connect(postgres, autocommit=True))
+    with psycopg.connect(postgres, autocommit=True) as connection:
+        yield connection
 
 
-def test_feature_store_check_writes_reads_and_cleans_up(delta_available):
-    project = FakeProject(table=FakeTable())
-
-    detail = cs.check_feature_store(project)
-
-    assert "10 rows" in detail
-    assert project.table.deleted
-    assert project.options["time_travel_format"] == "DELTA"
-    assert project.options["online_enabled"] is False
+def tables_left(connection):
+    found = connection.execute("SELECT tablename FROM pg_tables WHERE tablename = 'service_check'")
+    return found.fetchall()
 
 
-def test_feature_store_check_notices_lost_rows(delta_available):
-    project = FakeProject(table=FakeTable(lose_rows=2))
+def test_database_check_names_the_version(database):
+    assert "PostgreSQL 1" in cs.check_database()
+
+
+def test_feature_store_check_writes_twice_and_leaves_nothing_behind(database):
+    assert "10 rows twice" in cs.check_feature_store()
+    assert tables_left(database) == []
+
+
+def test_feature_store_check_notices_when_a_repeated_write_does_not_win(database, monkeypatch):
+    monkeypatch.setattr(
+        cs, "WRITE_ROW", "INSERT INTO service_check VALUES (%s, %s) ON CONFLICT DO NOTHING"
+    )
 
     with pytest.raises(cs.CheckFailed, match="differ"):
-        cs.check_feature_store(project)
+        cs.check_feature_store()
 
-    assert project.table.deleted
-
-
-def test_test_table_is_deleted_even_when_reading_breaks(delta_available):
-    project = FakeProject(table=FakeTable(read_error=RuntimeError("read broke")))
-
-    assert not cs.run_check("Feature Store", lambda: cs.check_feature_store(project)).ok
-    assert project.table.deleted
+    assert tables_left(database) == []
 
 
-def test_a_failed_write_is_reported_and_its_empty_table_is_deleted(delta_available):
-    project = FakeProject(table=FakeTable(insert_error=ConnectionError("no storage")))
-
-    result = cs.run_check("Feature Store", lambda: cs.check_feature_store(project))
-
-    assert "ConnectionError" in result.detail
-    assert project.table.deleted
+def test_registry_check_saves_a_file_and_leaves_nothing_behind(database):
+    assert "same file came back" in cs.check_registry()
+    assert tables_left(database) == []
 
 
-def test_a_failed_delete_does_not_hide_the_first_error(delta_available):
-    table = FakeTable(insert_error=ConnectionError(), delete_error=PermissionError())
+def test_registry_check_notices_a_file_that_changed(database, monkeypatch):
+    monkeypatch.setattr(cs, "READ_MODEL", "SELECT file || 'x'::bytea, sha256 FROM service_check")
 
-    result = cs.run_check("Feature Store", lambda: cs.check_feature_store(FakeProject(table)))
-
-    assert "ConnectionError" in result.detail
-    assert "could not be deleted: PermissionError" in result.detail
+    with pytest.raises(cs.CheckFailed, match="changed"):
+        cs.check_registry()
 
 
-def test_a_table_left_behind_is_a_failure_even_when_all_else_worked(delta_available):
-    table = FakeTable(delete_error=PermissionError())
+@pytest.mark.parametrize("check", ["check_feature_store", "check_registry"])
+def test_a_check_that_breaks_half_way_leaves_nothing_behind(database, monkeypatch, check):
+    monkeypatch.setattr(cs, "WRITE_ROW", "INSERT INTO no_such_table VALUES (%s, %s)")
+    monkeypatch.setattr(cs, "READ_MODEL", "SELECT nothing FROM service_check")
 
-    with pytest.raises(cs.CheckFailed, match="could not be deleted"):
-        cs.check_feature_store(FakeProject(table))
-
-
-def test_feature_store_check_explains_why_windows_cannot_write(monkeypatch):
-    monkeypatch.setattr(cs, "CAN_WRITE_DELTA", False)
-
-    with pytest.raises(cs.CheckFailed, match="WSL"):
-        cs.check_feature_store(FakeProject())
+    assert not cs.run_check("Example", getattr(cs, check)).ok
+    assert tables_left(database) == []
 
 
-def test_registry_check_saves_and_cleans_up():
-    project = FakeProject(model=FakeModel())
-
-    assert "saved" in cs.check_registry(project)
-    assert project.model.deleted
-
-
-def test_a_model_that_was_never_saved_is_not_deleted():
-    project = FakeProject(model=FakeModel(fail_on_upload=True))
-
-    assert not cs.run_check("Registry", lambda: cs.check_registry(project)).ok
-    assert not project.model.deleted
-
-
-def test_a_model_that_never_shows_up_in_the_registry_is_reported_and_deleted():
-    project = FakeProject(model=FakeModel(never_appears=True))
-
-    with pytest.raises(cs.CheckFailed, match="did not appear"):
-        cs.check_registry(project)
-
-    assert project.model.deleted
-
-
-def test_hopsworks_login_checks_the_server_certificate(monkeypatch):
-    import hopsworks
-
+def test_the_connection_checks_the_server_certificate(monkeypatch):
     used = {}
-    monkeypatch.setenv("HOPSWORKS_API_KEY", PLANTED_KEY)
-    monkeypatch.setenv("HOPSWORKS_PROJECT", "example")
-    monkeypatch.setattr(hopsworks, "login", lambda **options: used.update(options))
+    # The address Neon gives out only asks for encryption, which any server can offer.
+    monkeypatch.setenv("DATABASE_URL", "postgresql://db.test/main?sslmode=require")
+    monkeypatch.setattr(psycopg, "connect", lambda address, **options: used.update(options))
 
-    cs.connect_hopsworks()
+    cs.connect_database()
 
-    # The client's own default is False, which would send our key to any server that answers.
-    assert used["hostname_verification"] is True
+    assert used["sslmode"] == "verify-full"
+    assert used["sslrootcert"] == certifi.where()
 
 
-def test_project_link_printed_by_the_client_is_hidden(capsys):
-    cs.run_all({"Registry": lambda: cs.check_registry(FakeProject(model=FakeModel()))})
+def test_a_failed_connection_never_prints_the_address(monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", f"postgresql://owner:{PLANTED_KEY}@127.0.0.1:1/main")
+
+    exit_code = cs.run_all({"Database": cs.check_database})
 
     printed = capsys.readouterr()
-    assert "12345" not in printed.out + printed.err
+    assert exit_code == 1
+    assert "OperationalError" in printed.out
+    assert PLANTED_KEY not in printed.out + printed.err
+    assert "owner" not in printed.out + printed.err
