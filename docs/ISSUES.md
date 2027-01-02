@@ -83,5 +83,5 @@ Only things that really happened, written when they happened.
 - **Also in that history:** 34 gaps of 24, 48 or 120 hours (1,104 hours in total), four values of -9999, and 24 hours on 4 April 2025 that are an exact copy of 29 March.
 - **Cause:** not known. A change in OpenWeather's own model is likely. The step comes right after its longest gap.
 - **What we ruled out:** a real change in the air, because Open-Meteo's values for the same pollutants did not fall.
-- **Fix:** the -9999 values were already caught by the check for impossible values, and a test now proves it. The step itself has no fix in the code that fetches data. It decides which pollutants the models may use. See decision 10.
-- **How we know it is fixed:** it is not fixed yet. It is measured and listed in the known risks.
+- **Fix:** the -9999 values were already caught by the check for impossible values, and a test now proves it. The step itself has no fix in the code that fetches data. So OpenWeather's pollutants are stored but kept out of the models. See decision 14.
+- **How we know it is fixed:** tests check that OpenWeather's pollutants never reach the main columns and never fill a gap.

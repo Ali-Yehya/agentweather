@@ -5,7 +5,8 @@ Hourly pipeline, daily training, four LangGraph agents, a public dashboard and a
 10Pearls SHINE internship, Cohort 10. **Due 11 January 2027, 11:59 PM. Aim for 6 PM.**
 
 The full approved design is `AGENTWEATHER_PROMPT.md` in the repo root. It is kept local and is not
-in git. Read it at the start of every session. The brief (`docs/brief/`, also local) wins on conflict.
+in git. Read it and `docs/DECISIONS.md` at the start of every session. Where they differ, the newer
+decision wins. The brief (`docs/brief/`, also local) wins over the design.
 
 ## Pacing (section 2 of the design)
 1. One day per session. Today's day is the first unticked one in `docs/PROGRESS.md`.

@@ -80,7 +80,7 @@ These are published figures, read on 1 January 2027. The ones for our own accoun
 - **Choice:** keep both and add the average. If one is missing, the average is the other one's value.
 - **Why:** nothing is lost, and the models on Day 5 can show which version helps.
 - **Cost:** if the two sources differ a lot, the average jumps when one is down. Measured on 2 January 2027: since April 2025, losing OpenWeather moves the average by 17% (O3) to 50% (NO2) in a typical hour.
-- **Open again since 2 January 2027:** OpenWeather's values change their meaning in April 2025 (issue 11), and the average changes with them. Before Day 3 builds features, we have to choose which pollutants the models may use.
+- **Replaced on 2 January 2027** by decision 14.
 
 ### 11. One careful way to call a service
 - **Question:** what may a request do?
@@ -99,3 +99,13 @@ These are published figures, read on 1 January 2027. The ones for our own accoun
 - **Choice:** real recorded answers for Open-Meteo and, since 2 January 2027, for OpenWeather. For AQICN, always hand-written.
 - **Why:** AQICN's terms don't allow its data to be passed on, and this repo is public.
 - **Cost:** tests for AQICN only prove that we read the documentation correctly. A real call on 2 January 2027 worked.
+
+## 2 January 2027
+
+### 14. Only Open-Meteo's pollutants go into the models
+- **Question:** OpenWeather's pollutants change their meaning on 6 April 2025 (issue 11). Which pollutants may the models use?
+- **Options:** keep the average of both sources, train only on data since April 2025, correct the older values, or use Open-Meteo's alone.
+- **Choice:** Open-Meteo's alone. OpenWeather's values are still fetched and stored, in columns ending in `_openweather`, but they are never mixed in, never fill a gap and are never a model input. The average of decision 10 is gone. Agreed with the project owner.
+- **Why:** with the average, the models would learn a change that never happened in the air. Training only on data since April 2025 would throw away more than half of the history. Correcting the older values needs a fixed relation between the two sources, and their correlation is only 0.34 to 0.52.
+- **What OpenWeather is still for:** its current weather fills gaps in live data, and its pollutants are there for comparison.
+- **Cost:** pollution has one source. If Open-Meteo is down, there is no second one to fall back on.

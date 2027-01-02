@@ -46,7 +46,7 @@ The two Open-Meteo weather services have different addresses, so we compared the
 
 UV is offered by two Open-Meteo services, and they don't agree. Over the same 30 days they differed by 0.59 index points on average in daytime, and by up to 2.15. We always take it from the air-quality service, because that is the one with hourly history.
 
-**OpenWeather's pollutants have a step too.** We compared them with Open-Meteo's for 37,560 hours since August 2022. From 6 April 2025 on, OpenWeather's NO2 almost disappears: its middle value was 14.7 µg/m³ in the year before and 0.09 in the year after. SO2 fell from 4.7 to 0.41 and CO from 501 to 109. Open-Meteo's values for the same pollutants did not fall, so the air did not change like that. The cause is not known, but a change in OpenWeather's own model is likely. Even before the step, the two sources agreed only loosely. Over the whole period, the correlation is between 0.34 and 0.52, depending on the pollutant. OpenWeather's history also has 34 gaps of one to five days, and one day that is a copy of an earlier one. This matters for the average of both sources, which changes its meaning on the same day.
+**OpenWeather's pollutants have a step too.** We compared them with Open-Meteo's for 37,560 hours since August 2022. From 6 April 2025 on, OpenWeather's NO2 almost disappears: its middle value was 14.7 µg/m³ in the year before and 0.09 in the year after. SO2 fell from 4.7 to 0.41 and CO from 501 to 109. Open-Meteo's values for the same pollutants did not fall, so the air did not change like that. The cause is not known, but a change in OpenWeather's own model is likely. Even before the step, the two sources agreed only loosely. Over the whole period, the correlation is between 0.34 and 0.52, depending on the pollutant. OpenWeather's history also has 34 gaps of one to five days, and one day that is a copy of an earlier one. So only Open-Meteo's pollutants go into the models. OpenWeather's are stored next to them for comparison, but never mixed in.
 
 ### Limits to keep in mind
 - **Open-Meteo's values are model estimates, not measurements.** Its air-quality model works in steps of three hours on a grid of about 45 km, so it can't show differences between parts of the city.
@@ -60,7 +60,7 @@ The tables are then joined into exactly one row for every hour:
 - A reading belongs to the hour it was taken in. One from 10:40 goes to 10:00, because 11:00 has not happened yet.
 - An hour that every source skipped is still a row, with missing values.
 - If a source repeats an hour, the last value that is not missing counts.
-- Each pollutant is kept from both sources, together with their average. If one source is missing, the average is the other one's value.
+- Each pollutant is taken from Open-Meteo. OpenWeather's value is kept in a column of its own and never fills a gap.
 - OpenWeather's current weather fills a gap in Open-Meteo's weather, and the filled value is marked.
 
 If a source is down, its columns are missing and the run continues with the others. Asking for hours in the future is refused, because there the services return their own forecasts.
@@ -102,14 +102,14 @@ Tests run on every pull request and never call a live API. Anything that could s
 
 *The test run on 1 January 2027. Coverage counts the package in `src/`, which holds only the settings code so far.*
 
-**Day 2** brought the total to 289 tests. The new ones cover five things:
+**Day 2** brought the total to 294 tests. The new ones cover five things:
 - Each service with a normal, empty and malformed answer, a timeout, and "too many requests". Open-Meteo's and OpenWeather's answers are real recordings. AQICN's are written by hand.
 - Every column holds the right variable, in the right unit, for the right hour and the right city.
 - Joining: missing hours, repeated hours, each source being down, and random mixes of gaps and repeats, which must always give one sorted row per hour.
 - Filling gaps: each rule, and that later data never changes an earlier row. A live window must give the same values as the full history.
 - Keys: a fake key is planted in addresses, error messages, log lines, crashes and saved answers, and must not come out.
 
-![Terminal output: 289 tests passed](screenshots/day-02-tests.png)
+![Terminal output: 294 tests passed](screenshots/day-02-tests.png)
 
 *The full test run with coverage, 2 January 2027.*
 
@@ -184,7 +184,7 @@ Each decision is logged with its options and costs in [docs/DECISIONS.md](../doc
 | 1 | Override the Hopsworks limit on `fsspec` | The version it allows has a known vulnerability |
 | 2 | Take each value from the same source for past and live data | A model must see in real use what it saw in training |
 | 2 | Fill a gap by how long it has lasted so far | A live run can't know how long a gap will last |
-| 2 | Keep pollutants from both sources and add their average | Nothing is lost. Which of them the models may use is open again, because of the step in OpenWeather's data |
+| 2 | Use only Open-Meteo's pollutants in the models, and store OpenWeather's next to them | OpenWeather's values change their meaning in April 2025. This replaces our first choice, the average of both |
 | 2 | Give up on a service quickly | The next hourly run fetches the same hours again |
 | 2 | Write AQICN test answers by hand | Its terms don't allow its data to be passed on |
 
@@ -205,7 +205,7 @@ The full log, with what was tried, is in [docs/ISSUES.md](../docs/ISSUES.md).
 | 2 | Wind speeds from before 12 November 2024 are about 60% higher than today's | The weather model behind Open-Meteo probably changed on 12 November 2024 | Found in review and measured. Days 4 and 5 must train the wind model with this in mind |
 | 2 | A long error message could show most of a key | The message was cut short before the key was removed | Remove first, then cut. Found before any real key was used |
 | 2 | One incomplete answer stopped the whole run | The code expected a list of times and got nothing | Every list is checked first, and the source then counts as down |
-| 2 | OpenWeather's NO2, SO2 and CO drop sharply on 6 April 2025 | Not known. Probably a change in OpenWeather's own model | Found with the first real key and measured. The choice of pollutants for the models has to take it into account |
+| 2 | OpenWeather's NO2, SO2 and CO drop sharply on 6 April 2025 | Not known. Probably a change in OpenWeather's own model | Found with the first real key and measured. Its pollutants are stored but kept out of the models |
 | 2 | CodeQL blocked the pull request | It took a harmless comparison in a test for an unsafe address check | Made the test compare the exact list of services |
 
 ## 14. Known risks and limits
