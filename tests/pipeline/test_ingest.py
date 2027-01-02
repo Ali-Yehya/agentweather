@@ -13,6 +13,7 @@ from agentweather.pipeline import ingest
 from agentweather.sources import fetch
 
 START = END - pd.Timedelta(hours=2)
+MEASURED = END + pd.Timedelta(minutes=40)
 SENSOR_VALUE = 987
 SENSOR = {
     "status": "ok",
@@ -36,8 +37,8 @@ def all_services(**replaced):
     answers = {
         "weather": saved("openmeteo_weather"),
         "air_quality": saved("openmeteo_air_quality"),
-        "pollution": saved("openweather_pollution_from_docs"),
-        "current": saved("openweather_current_from_docs"),
+        "pollution": saved("openweather_pollution"),
+        "current": saved("openweather_current") | {"dt": int(MEASURED.timestamp())},
         "sensor": SENSOR,
     } | replaced
     places = {
@@ -115,10 +116,22 @@ def test_a_live_gap_is_filled_from_the_current_weather(keys):
 
     run = ingest.run(all_services(weather=weather), CITY, START, END)
 
-    assert run.hours["temperature_c"].iloc[2] == 25.33
+    assert run.hours["temperature_c"].iloc[2] == 26.06
     assert run.hours["temperature_c_from_openweather"].tolist() == [False, False, True]
     assert not run.hours["temperature_c_was_imputed"].any()
     assert "OpenWeather: temperature_c" in ingest.describe(run, CITY)
+
+
+def test_openweathers_placeholder_for_no_value_never_reaches_the_average(keys):
+    # Its real history holds four values of -9999, for example PM10 on 7 February 2024.
+    pollution = saved("openweather_pollution")
+    pollution["list"][-1]["components"]["pm10"] = -9999
+
+    run = ingest.run(all_services(pollution=pollution), CITY, START, END)
+
+    last = run.hours.iloc[-1]
+    assert last["pm10_ugm3"] >= 0
+    assert run.rejected["value"].tolist() == [-9999]
 
 
 def test_future_hours_are_refused_because_they_would_be_forecasts(keys):
@@ -166,7 +179,7 @@ def test_impossible_values_are_gone_before_the_sources_are_joined(keys):
     run = ingest.run(all_services(air_quality=air), CITY, START, END)
 
     assert run.rejected["column"].tolist() == ["o3_ugm3"]
-    assert run.hours["o3_ugm3"].iloc[1] == 75.102  # only OpenWeather's value is left
+    assert run.hours["o3_ugm3"].iloc[1] == 143.51  # only OpenWeather's value is left
     assert run.hours["o3_ugm3"].min() > 0
 
 

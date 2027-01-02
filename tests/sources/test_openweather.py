@@ -8,7 +8,7 @@ from helpers import CITY, END, HOURS, KEY, START, client_returning, saved
 from agentweather.sources import fetch, openweather
 from agentweather.sources.fetch import SourceError
 
-POLLUTION, CURRENT = "openweather_pollution_from_docs", "openweather_current_from_docs"
+POLLUTION, CURRENT = "openweather_pollution", "openweather_current"
 
 
 @pytest.fixture(autouse=True)
@@ -30,12 +30,12 @@ def test_pollution_has_one_row_per_hour_in_utc():
     assert list(table["event_time"]) == HOURS
     assert str(table["event_time"].dt.tz) == "UTC"
     assert table.iloc[0].drop("event_time").to_dict() == {
-        "pm2_5_ugm3": 23.253,
-        "pm10_ugm3": 92.214,
-        "no2_ugm3": 0.396,
-        "o3_ugm3": 75.102,
-        "so2_ugm3": 0.648,
-        "co_ugm3": 203.609,
+        "pm2_5_ugm3": 53.75,
+        "pm10_ugm3": 147.98,
+        "no2_ugm3": 4,
+        "o3_ugm3": 116.9,
+        "so2_ugm3": 7.67,
+        "co_ugm3": 330.52,
     }
 
 
@@ -74,13 +74,14 @@ def test_a_pollutant_that_is_left_out_is_missing_and_not_zero():
 
 
 def test_current_weather_is_converted_to_our_units():
-    row = current(saved(CURRENT)).iloc[0]
+    answer = saved(CURRENT) | {"rain": {"1h": 3.16}}  # it was dry when the answer was saved
+    row = current(answer).iloc[0]
 
-    assert row["temperature_c"] == 25.33
-    assert row["wind_speed_kmh"] == pytest.approx(18.0)  # 5 m/s
+    assert row["temperature_c"] == 26.06
+    assert row["wind_speed_kmh"] == pytest.approx(22.212)  # 6.17 m/s
     assert row["precipitation_mm"] == 3.16
-    assert (row["humidity_pct"], row["pressure_hpa"], row["cloud_cover_pct"]) == (64, 1015, 100)
-    assert row["wind_direction_deg"] == 349
+    assert (row["humidity_pct"], row["pressure_hpa"], row["cloud_cover_pct"]) == (9, 1018, 75)
+    assert row["wind_direction_deg"] == 70
 
 
 def test_current_weather_asks_about_our_city_in_metric_units():
@@ -100,13 +101,15 @@ def test_current_weather_asks_about_our_city_in_metric_units():
 
 def test_current_weather_belongs_to_the_hour_it_was_measured_in():
     # Measured at 10:40. Rounding up would put it in an hour that has not happened yet.
-    assert current(saved(CURRENT))["event_time"].iloc[0] == pd.Timestamp("2027-01-01T10:00Z")
+    answer = saved(CURRENT) | {"dt": int(pd.Timestamp("2027-01-01T10:40Z").timestamp())}
+
+    assert current(answer)["event_time"].iloc[0] == pd.Timestamp("2027-01-01T10:00Z")
 
 
 def test_no_rain_in_the_answer_means_no_rain():
-    answer = saved(CURRENT)
-    del answer["rain"]
+    answer = saved(CURRENT)  # a real answer from a dry hour
 
+    assert "rain" not in answer
     assert current(answer)["precipitation_mm"].iloc[0] == 0
 
 
@@ -116,7 +119,7 @@ def test_current_weather_without_a_value_leaves_it_missing():
     row = current(answer).iloc[0]
 
     assert row[["wind_speed_kmh", "wind_direction_deg", "cloud_cover_pct"]].isna().all()
-    assert row["temperature_c"] == 25.33
+    assert row["temperature_c"] == 26.06
 
 
 @pytest.mark.parametrize("fetch_it", [pollution, current])
