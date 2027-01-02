@@ -75,21 +75,23 @@ def test_hours_outside_the_range_are_left_out():
     assert fuse(START, END, **all_sources(weather=longer))["event_time"].max() == END
 
 
-def test_pollutants_are_kept_from_both_sources_and_averaged():
+@pytest.mark.parametrize("pollutant", POLLUTANTS)
+def test_pollutants_are_open_meteos_with_openweathers_kept_beside_them(pollutant):
     fused = fuse(START, END, **all_sources())
 
-    assert fused["pm2_5_ugm3_openmeteo"].eq(10).all()
+    assert fused[pollutant].eq(10).all()
+    assert fused[f"{pollutant}_openweather"].eq(20).all()
+
+
+def test_openweathers_pollutants_never_fill_a_gap():
+    # Their scale changed in April 2025, so they can't stand in for Open-Meteo's.
+    air = source(AIR_COLUMNS)
+    air.loc[1, "pm2_5_ugm3"] = None
+
+    fused = fuse(START, END, **all_sources(air_quality=air))
+
+    assert fused["pm2_5_ugm3"].isna().tolist() == [False, True, False, False, False, False]
     assert fused["pm2_5_ugm3_openweather"].eq(20).all()
-    assert fused["pm2_5_ugm3"].eq(15).all()
-
-
-def test_the_average_uses_the_source_that_is_there():
-    pollution = source(POLLUTANTS, value=20.0)
-    pollution.loc[1, "pm2_5_ugm3"] = None
-
-    fused = fuse(START, END, **all_sources(pollution=pollution))
-
-    assert fused["pm2_5_ugm3"].tolist() == [15, 10, 15, 15, 15, 15]
 
 
 def test_current_weather_fills_only_the_gaps_and_is_flagged():

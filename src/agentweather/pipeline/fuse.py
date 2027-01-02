@@ -35,10 +35,9 @@ def fuse(
     fused["aqi"] = air_quality["aqi"]
     fused["uv_index"] = air_quality["uv_index"]
     for column in POLLUTANTS:
-        ours, theirs = air_quality[column], pollution[column]
-        fused[column] = ((ours + theirs) / 2).fillna(ours).fillna(theirs)
-        fused[f"{column}_openmeteo"] = ours
-        fused[f"{column}_openweather"] = theirs
+        # Kept apart and never mixed: OpenWeather's scale changed on 6 April 2025 (decision 14).
+        fused[column] = air_quality[column]
+        fused[f"{column}_openweather"] = pollution[column]
     for column in WEATHER_COLUMNS:
         filled = weather[column].isna() & current[column].notna()
         fused[f"{column}_from_openweather"] = filled

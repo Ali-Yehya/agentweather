@@ -122,15 +122,14 @@ def test_a_live_gap_is_filled_from_the_current_weather(keys):
     assert "OpenWeather: temperature_c" in ingest.describe(run, CITY)
 
 
-def test_openweathers_placeholder_for_no_value_never_reaches_the_average(keys):
+def test_openweathers_placeholder_for_no_value_becomes_missing(keys):
     # Its real history holds four values of -9999, for example PM10 on 7 February 2024.
     pollution = saved("openweather_pollution")
     pollution["list"][-1]["components"]["pm10"] = -9999
 
     run = ingest.run(all_services(pollution=pollution), CITY, START, END)
 
-    last = run.hours.iloc[-1]
-    assert last["pm10_ugm3"] >= 0
+    assert run.hours["pm10_ugm3_openweather"].isna().tolist() == [False, False, True]
     assert run.rejected["value"].tolist() == [-9999]
 
 
@@ -169,7 +168,8 @@ def test_a_missing_key_counts_as_a_source_that_is_down():
 
     assert set(run.problems) == {"pollution", "current", "sensor"}
     assert "OPENWEATHER_API_KEY" in run.problems["pollution"]
-    assert run.hours["pm2_5_ugm3"].tolist() == run.hours["pm2_5_ugm3_openmeteo"].tolist()
+    assert run.hours["pm2_5_ugm3"].notna().all()
+    assert run.hours["pm2_5_ugm3_openweather"].isna().all()
 
 
 def test_impossible_values_are_gone_before_the_sources_are_joined(keys):
@@ -179,8 +179,9 @@ def test_impossible_values_are_gone_before_the_sources_are_joined(keys):
     run = ingest.run(all_services(air_quality=air), CITY, START, END)
 
     assert run.rejected["column"].tolist() == ["o3_ugm3"]
-    assert run.hours["o3_ugm3"].iloc[1] == 143.51  # only OpenWeather's value is left
-    assert run.hours["o3_ugm3"].min() > 0
+    ozone = run.hours["o3_ugm3"]
+    assert ozone.iloc[1] == ozone.iloc[0] > 0  # the last real value, and not -1 or OpenWeather's
+    assert run.hours["o3_ugm3_was_imputed"].tolist() == [False, True, False]
 
 
 def test_past_runs_use_past_weather_and_skip_the_sources_without_history(keys):
